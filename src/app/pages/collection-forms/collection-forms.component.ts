@@ -315,6 +315,11 @@ export class CollectionFormsComponent implements OnInit, OnDestroy {
   }
 
   getFormUrl(form: CollectionForm): string {
+    // Short readable link (flashyre.com/f/<slug>): Firebase Hosting sends it to the backend, which
+    // shows a form-specific preview card in WhatsApp, Instagram etc. and sends candidates to the form.
+    if (form.slug) {
+      return `${window.location.origin}/f/${form.slug}`;
+    }
     return `${window.location.origin}/apply/${form.unique_id}`;
   }
 
