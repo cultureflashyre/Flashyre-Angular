@@ -5,7 +5,8 @@ import { Router } from '@angular/router';
 import DOMPurify from 'dompurify';
 import { CollectionFormService, CollectionForm } from '../../services/collection-form.service';
 import { AdbRequirementService } from '../../services/adb-requirement.service';
-import { RecruiterWorkflowNavbarComponent } from '../../components/recruiter-workflow-navbar/recruiter-workflow-navbar.component';
+import { RecruiterSidebarComponent } from '../../components/recruiter-sidebar/recruiter-sidebar.component';
+import { NotificationBellComponent } from '../../components/notification-bell/notification-bell.component';
 
 export function futureDateValidator(control: AbstractControl): ValidationErrors | null {
   if (!control.value) {
@@ -27,7 +28,7 @@ export function futureDateValidator(control: AbstractControl): ValidationErrors 
   selector: 'app-collection-forms',
   templateUrl: './collection-forms.component.html',
   styleUrls: ['./collection-forms.component.css'],
-  imports: [CommonModule, ReactiveFormsModule, RecruiterWorkflowNavbarComponent]
+  imports: [CommonModule, ReactiveFormsModule, RecruiterSidebarComponent, NotificationBellComponent]
 })
 export class CollectionFormsComponent implements OnInit, OnDestroy {
   forms: CollectionForm[] = [];
@@ -315,6 +316,11 @@ export class CollectionFormsComponent implements OnInit, OnDestroy {
   }
 
   getFormUrl(form: CollectionForm): string {
+    // Short readable link (flashyre.com/f/<slug>): Firebase Hosting sends it to the backend, which
+    // shows a form-specific preview card in WhatsApp, Instagram etc. and sends candidates to the form.
+    if (form.slug) {
+      return `${window.location.origin}/f/${form.slug}`;
+    }
     return `${window.location.origin}/apply/${form.unique_id}`;
   }
 

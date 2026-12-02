@@ -73,21 +73,26 @@
       <form [formGroup]="applyForm" (ngSubmit)="onSubmit()">
         
         <!-- Honeypot field (hidden from humans, bot bait) -->
-        <div class="honeypot-field" aria-hidden="true" tabindex="-1">
-          <label for="website">Website</label>
-          <input type="text" id="website" formControlName="website" autocomplete="off" tabindex="-1">
+        <!-- Name/id are deliberately non-semantic (not email/website/url) so autofill ignores them;
+             "inert" also keeps assistive tech, focus and autofill out of the field. -->
+        <div class="honeypot-field" aria-hidden="true" inert>
+          <input type="text" id="hp_ref_code" name="hp_ref_code" formControlName="hp_ref_code"
+                 autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"
+                 data-lpignore="true" data-1p-ignore data-form-type="other"
+                 tabindex="-1" aria-hidden="true" aria-label="Leave this field empty">
         </div>
 
         <div class="form-body">
           <!-- Full Name -->
           <div class="form-group">
             <label for="name">Full Name <span class="required">*</span></label>
-            <input type="text" id="name" formControlName="name" placeholder="Enter your full name" maxlength="30"
+            <input type="text" id="name" formControlName="name" placeholder="Enter your full name" autocomplete="name"
+                   (change)="normalizeField('name', $event)" (blur)="normalizeField('name', $event)"
                    [class.is-invalid]="applyForm.get('name')?.invalid && applyForm.get('name')?.touched">
             
             <div class="validation-error" *ngIf="applyForm.get('name')?.invalid && applyForm.get('name')?.touched">
               <span *ngIf="applyForm.get('name')?.errors?.['required']">Full Name is required.</span>
-              <span *ngIf="applyForm.get('name')?.errors?.['pattern']">Name can contain letters and spaces only.</span>
+              <span *ngIf="applyForm.get('name')?.errors?.['pattern']">Name can contain letters, spaces, apostrophes, dots and hyphens only.</span>
               <span *ngIf="applyForm.get('name')?.errors?.['maxlength']">Name cannot exceed 30 characters.</span>
             </div>
           </div>
@@ -95,7 +100,8 @@
           <!-- Email -->
           <div class="form-group">
             <label for="email">Email Address <span class="required">*</span></label>
-            <input type="email" id="email" formControlName="email" placeholder="email@example.com"
+            <input type="email" id="email" formControlName="email" placeholder="email@example.com" autocomplete="email"
+                   (input)="normalizeField('email', $event)" (change)="normalizeField('email', $event)" (blur)="normalizeField('email', $event)"
                    [class.is-invalid]="applyForm.get('email')?.invalid && applyForm.get('email')?.touched">
             
             <div class="validation-error" *ngIf="applyForm.get('email')?.invalid && applyForm.get('email')?.touched">
@@ -107,12 +113,13 @@
           <!-- Phone Number -->
           <div class="form-group">
             <label for="phone_number">Phone Number <span class="required">*</span></label>
-            <input type="tel" id="phone_number" formControlName="phone_number" placeholder="Enter 10-digit number" maxlength="10"
+            <input type="tel" id="phone_number" formControlName="phone_number" placeholder="Enter 10-digit number" inputmode="tel" autocomplete="tel-national"
+                   (input)="normalizeField('phone_number', $event)" (change)="normalizeField('phone_number', $event)" (blur)="normalizeField('phone_number', $event)"
                    [class.is-invalid]="applyForm.get('phone_number')?.invalid && applyForm.get('phone_number')?.touched">
             
             <div class="validation-error" *ngIf="applyForm.get('phone_number')?.invalid && applyForm.get('phone_number')?.touched">
               <span *ngIf="applyForm.get('phone_number')?.errors?.['required']">Phone number is required.</span>
-              <span *ngIf="applyForm.get('phone_number')?.errors?.['pattern']">Only numbers are allowed, exactly 10 digits.</span>
+              <span *ngIf="applyForm.get('phone_number')?.errors?.['pattern']">Enter a 10-digit mobile number; +91 or 0 prefixes are fine.</span>
             </div>
           </div>
 
@@ -226,7 +233,7 @@
 
         <!-- Submit Button -->
         <div class="form-actions">
-          <button type="submit" class="btn btn-submit" [disabled]="applyForm.invalid || isSubmitting || (formDetails.require_resume && !selectedFile) || fileError">
+          <button type="submit" class="btn btn-submit" [disabled]="isSubmitting">
             <span class="spinner-small" *ngIf="isSubmitting"></span>
             {{ isSubmitting ? 'Submitting Application...' : 'Submit Application' }}
           </button>

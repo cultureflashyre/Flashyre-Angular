@@ -7,6 +7,7 @@ import { environment } from '../../environments/environment';
 export interface CollectionForm {
   id?: number;
   unique_id?: string;
+  slug?: string | null;
   title: string;
   job_post?: number | null;
   job_post_title?: string;
@@ -27,6 +28,7 @@ export interface CollectionForm {
 
 export interface PublicFormDetails {
   unique_id: string;
+  slug?: string | null;
   title: string;
   company_name: string;
   logo_url: string;

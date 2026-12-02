@@ -274,6 +274,12 @@ export const routes: Routes = [
     data: { roles: ['admin', 'recruiter'] }
   },
   {
+    // Short share link. In production Firebase Hosting redirects /f/* to the backend preview page
+    // before Angular loads; this route covers local runs and any host without that redirect.
+    path: 'f/:formId',
+    redirectTo: 'apply/:formId',
+  },
+  {
     path: 'apply/:formId',
     loadComponent: () =>
       import('./pages/public-apply/public-apply.component')

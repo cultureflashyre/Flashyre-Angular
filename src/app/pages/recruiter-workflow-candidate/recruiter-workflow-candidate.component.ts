@@ -122,6 +122,7 @@ export class RecruiterWorkflowCandidate implements OnInit, OnDestroy, AfterViewI
   currentUserId = '';
   isAdminUser = false;
   private intakeSearch$ = new Subject<void>();
+  private sourcedSearch$ = new Subject<void>();
   /** Order of the lists by date added; the server sorts so it holds across pages. */
   serverSort: 'newest' | 'oldest' = 'newest';
   registeredCandidates: RegisteredUser[] = [];
@@ -388,6 +389,7 @@ export class RecruiterWorkflowCandidate implements OnInit, OnDestroy, AfterViewI
     this.isAdminUser = this.isSuperUser || localStorage.getItem('userType') === 'admin';
     this.currentUserId = String(localStorage.getItem('user_id') || localStorage.getItem('userId') || '');
     this.subscriptions.add(this.intakeSearch$.pipe(debounceTime(300)).subscribe(() => this.loadIntake(1)));
+    this.subscriptions.add(this.sourcedSearch$.pipe(debounceTime(300)).subscribe(() => this.loadCandidates(1)));
     this.loadIntakeSummary();
 
     // Subscribe to query parameters to detect if form_id is passed as a filter
@@ -400,14 +402,6 @@ export class RecruiterWorkflowCandidate implements OnInit, OnDestroy, AfterViewI
         this.applyPersonLink(params);
         if (params['search']) {
           this.searchQuery = params['search'];
-          if (this.filterForm) {
-            const q = this.searchQuery.trim();
-            if (q.includes('@')) {
-              this.filterForm.get('email')?.setValue(q);
-            } else {
-              this.filterForm.get('name')?.setValue(q);
-            }
-          }
         }
         this.loadCandidates();
       })
@@ -902,6 +896,7 @@ export class RecruiterWorkflowCandidate implements OnInit, OnDestroy, AfterViewI
     this.loadedSkills = skills.join(',') + '|' + this.includeSuggested;
     this.candidateService.getPeople({
       page, status: 'all', sort: this.serverSort, formId: this.formIdFilter,
+      q: this.searchQuery.trim() || undefined,
       skills, includeSuggested: this.includeSuggested
     }).subscribe({
       next: (response: any) => {
@@ -2737,6 +2732,8 @@ export class RecruiterWorkflowCandidate implements OnInit, OnDestroy, AfterViewI
       this.filterOverallRating = '';
     } else if (key === 'search') {
       this.searchQuery = '';
+      this.onSearchChange();
+      return;
     } else {
       this.filterForm.get(key)?.setValue('');
     }
@@ -2748,17 +2745,15 @@ export class RecruiterWorkflowCandidate implements OnInit, OnDestroy, AfterViewI
       this.intakeSearch$.next();   // the Needs info list is searched on the server
       return;
     }
-    // Quick search: set the name or email filter to the search query and apply
-    if (this.filterForm) {
+    if (this.activeTab === 'registered') {
+      // Registered users are loaded as one full list, so filtering by name or email covers all of them
       const q = (this.searchQuery || '').trim();
-      if (q.includes('@')) {
-        this.filterForm.get('email')?.setValue(q);
-        this.filterForm.get('name')?.setValue('');
-      } else {
-        this.filterForm.get('name')?.setValue(q);
-        this.filterForm.get('email')?.setValue('');
-      }
+      this.filterForm?.get('name')?.setValue(q.includes('@') ? '' : q);
+      this.filterForm?.get('email')?.setValue(q.includes('@') ? q : '');
       this.applyFiltersAndSort();
+      return;
     }
+    // Sourced Database: searched on the server across every page (partial, case-insensitive), back to page 1
+    this.sourcedSearch$.next();
   }
 }

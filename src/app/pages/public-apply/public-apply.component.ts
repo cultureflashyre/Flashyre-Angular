@@ -1,8 +1,9 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, ElementRef, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormBuilder, FormGroup, Validators, ReactiveFormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterModule, RouterLink } from '@angular/router';
 import { CollectionFormService, PublicFormDetails } from '../../services/collection-form.service';
+import { nameValidator, normalizeEmail, normalizeName, normalizePhone } from './field-normalizers';
 
 @Component({
   standalone: true,
@@ -27,7 +28,14 @@ export class PublicApplyComponent implements OnInit {
 
   private submittedSuccessfully = false;
 
+  // Keep in sync with TIME_GATE_SECONDS in django adb_recruiter_candidate_form/bot_protection.py
+  private readonly minSeconds = 8;
+  // Timers can fire early relative to Date.now() (rounded/clamped clocks), so pad the wait and re-check before sending.
+  private readonly gateMarginMs = 250;
+  private readonly gateRecheckMs = 100;
+
   constructor(
+    private host: ElementRef<HTMLElement>,
     private fb: FormBuilder,
     private route: ActivatedRoute,
     private formService: CollectionFormService
@@ -44,9 +52,8 @@ export class PublicApplyComponent implements OnInit {
     // Validations: Name (max 30 chars, letters only), Phone (10 digits only), Gender (Male/Female/Others)
     this.applyForm = this.fb.group({
       name: ['', [
-        Validators.required, 
-        Validators.maxLength(30), 
-        Validators.pattern(/^[a-zA-Z\s]+$/)
+        Validators.required,
+        nameValidator // enforces the 30 character limit on the normalized value
       ]],
       email: ['', [Validators.required, Validators.email]],
       phone_number: ['', [
@@ -54,8 +61,26 @@ export class PublicApplyComponent implements OnInit {
         Validators.pattern(/^\d{10}$/)
       ]],
       gender: [''],
-      website: [''] // Honeypot field (hidden from view)
+      hp_ref_code: [''] // Honeypot field (hidden from view; non-semantic name to resist autofill)
     });
+  }
+
+  /**
+   * Normalizes an autofilled/pasted value. Reads the DOM value (the control may not have it yet) and writes
+   * back with emitEvent:false so valueChanges listeners and the user's typing are not disturbed.
+   * Name is only normalized on change/blur, since trimming on every keystroke would swallow typed spaces.
+   */
+  normalizeField(controlName: 'name' | 'email' | 'phone_number', event: Event): void {
+    const control = this.applyForm.get(controlName);
+    const target = event.target as HTMLInputElement | null;
+    if (!control || !target) {
+      return;
+    }
+    const normalize = { name: normalizeName, email: normalizeEmail, phone_number: normalizePhone }[controlName];
+    const normalized = normalize(target.value ?? '');
+    if (normalized !== target.value || normalized !== control.value) {
+      control.setValue(normalized, { emitEvent: false });
+    }
   }
 
   loadFormDetails(): void {
@@ -190,30 +215,80 @@ export class PublicApplyComponent implements OnInit {
   }
 
   onSubmit(): void {
-    if (this.submittedSuccessfully) {
+    if (this.submittedSuccessfully || this.isSubmitting) {
       return;
     }
 
-    if (this.applyForm.invalid || (this.formDetails?.require_resume && !this.selectedFile) || this.fileError) {
+    const resumeMissing = !!this.formDetails?.require_resume && !this.selectedFile;
+    if (resumeMissing && !this.fileError) {
+      this.fileError = 'Resume is required.';
+    }
+
+    if (this.applyForm.invalid || resumeMissing || this.fileError) {
       this.applyForm.markAllAsTouched();
+      this.errorMessage = 'Please fix the highlighted fields.';
+      this.focusFirstInvalid();
       return;
     }
 
-    if (!this.formDetails || this.isSubmitting) return;
+    if (!this.formDetails) return;
 
     this.isSubmitting = true;
     this.errorMessage = '';
 
-    // Calculate bot protection details
+    // The server rejects submissions faster than minSeconds after page load; wait out the remainder.
+    const elapsed = (Date.now() - this.formLoadTimestamp) / 1000;
+    const waitMs = Math.max(0, Math.ceil((this.minSeconds - elapsed) * 1000) + this.gateMarginMs);
+    if (waitMs > 0) {
+      setTimeout(() => this.sendSubmission(), waitMs);
+    } else {
+      this.sendSubmission();
+    }
+  }
+
+  /** Scrolls to and focuses the first invalid control in DOM order, or the resume input if only the file is bad. */
+  private focusFirstInvalid(): void {
+    const root = this.host.nativeElement;
+    let target: HTMLElement | null = null;
+    const controls = Array.from(root.querySelectorAll<HTMLElement>('[formcontrolname]'));
+    for (const el of controls) {
+      const control = this.applyForm.get(el.getAttribute('formcontrolname') || '');
+      if (control && control.invalid) {
+        target = el;
+        break;
+      }
+    }
+    if (!target && this.fileError) {
+      target = root.querySelector<HTMLElement>('#resume');
+    }
+    if (target) {
+      const scrollTarget = target.closest('.upload-dropzone') || target;
+      scrollTarget.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      target.focus({ preventScroll: true });
+    }
+  }
+
+  private sendSubmission(): void {
+    if (!this.formDetails) {
+      this.isSubmitting = false;
+      return;
+    }
+
+    // Computed after any wait so the server sees the real time on page (>= minSeconds)
     const timeSpent = (Date.now() - this.formLoadTimestamp) / 1000;
+    if (timeSpent < this.minSeconds) {
+      // Timer fired early; isSubmitting stays true so no second request can start.
+      setTimeout(() => this.sendSubmission(), this.gateRecheckMs);
+      return;
+    }
     const browserToken = this.generateBrowserToken();
 
     const formData = new FormData();
-    formData.append('name', this.applyForm.value.name);
-    formData.append('email', this.applyForm.value.email);
-    formData.append('phone_number', this.applyForm.value.phone_number);
+    formData.append('name', normalizeName(this.applyForm.value.name));
+    formData.append('email', normalizeEmail(this.applyForm.value.email));
+    formData.append('phone_number', normalizePhone(this.applyForm.value.phone_number));
     if (this.applyForm.value.gender) formData.append('gender', this.applyForm.value.gender);
-    formData.append('website', this.applyForm.value.website); // honeypot
+    formData.append('hp_ref_code', this.applyForm.value.hp_ref_code); // honeypot
     
     // Append optional fields if they exist
     if (this.applyForm.value.latest_university) formData.append('latest_university', this.applyForm.value.latest_university);
@@ -244,11 +319,28 @@ export class PublicApplyComponent implements OnInit {
           const waitMinutes = retryAfter ? Math.ceil(parseInt(retryAfter, 10) / 60) : 5;
           this.errorMessage = err.error?.error || `You've submitted too many applications. Please try again in ${waitMinutes} minute(s).`;
         } else {
-          this.errorMessage = err.error?.error || 'Failed to submit application. Please refresh the page and try again.';
+          this.errorMessage = this.serverErrorText(err.error?.error)
+            || 'Failed to submit application. Please refresh the page and try again.';
         }
         this.isSubmitting = false;
       }
     });
+  }
+
+  /** Server errors are a string or a DRF-style {field: [messages]} object; returns '' when nothing usable. */
+  private serverErrorText(error: unknown): string {
+    if (typeof error === 'string') {
+      return error;
+    }
+    if (error && typeof error === 'object') {
+      for (const value of Object.values(error as Record<string, unknown>)) {
+        const first = Array.isArray(value) ? value[0] : value;
+        if (typeof first === 'string' && first) {
+          return first;
+        }
+      }
+    }
+    return '';
   }
 
   get whatsappLink(): string {
