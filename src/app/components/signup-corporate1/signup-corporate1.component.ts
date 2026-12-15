@@ -11,6 +11,7 @@ import { UserProfileService } from '../../services/user-profile.service';
 import { ThumbnailService } from '../../services/thumbnail.service';
 import { NgClass, NgTemplateOutlet } from '@angular/common';  // Import ThumbnailService
 import { CaptchaComponent } from '../captcha/captcha.component';
+import { ConsentBoxesComponent, consentControls } from '../consent-boxes/consent-boxes.component';
 
 
 @Component({
@@ -18,7 +19,7 @@ import { CaptchaComponent } from '../captcha/captcha.component';
     templateUrl: './signup-corporate1.component.html',
     styleUrls: ['./signup-corporate1.component.css'],
     standalone: true,
-    imports: [NgClass, NgTemplateOutlet, FormsModule, ReactiveFormsModule, RouterLink, CaptchaComponent]
+    imports: [NgClass, NgTemplateOutlet, FormsModule, ReactiveFormsModule, RouterLink, CaptchaComponent, ConsentBoxesComponent]
 })
 export class SignupCorporate1 implements OnInit {
 
@@ -82,7 +83,8 @@ export class SignupCorporate1 implements OnInit {
           Validators.minLength(3),
           Validators.maxLength(10),
       ]],
-        //company_name: ['', Validators.required], // keep simple for now or add validators if needed
+        company_name: [''], // the field is on the page; the server does not use it yet
+        ...consentControls(),
         phone_number: ['', [Validators.required, Validators.pattern(/^\d{10}$/)], [this.phoneExistsValidator()]],
         email: ['', [Validators.required, Validators.email], [this.emailExistsValidator()]],
         password: ['', [Validators.required, 

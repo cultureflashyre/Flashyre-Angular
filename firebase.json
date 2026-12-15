@@ -9,7 +9,7 @@
     "redirects": [
       {
         "source": "/f/:slug",
-        "destination": "https://flashyre-api-prod-cocss5qyka-el.a.run.app/api/share/:slug/",
+        "destination": "https://flashyre-api-216806582507.asia-south1.run.app/api/share/:slug/",
         "type": 302
       }
     ],

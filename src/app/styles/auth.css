@@ -103,7 +103,7 @@
 
 /* ---------- modal (Google phone popup) ---------- */
 .auth-modal-bg { position: fixed; inset: 0; background: rgba(7, 11, 20, 0.55); display: grid; place-items: center; z-index: 1000; padding: 16px; }
-.auth-modal { background: #fff; border-radius: 14px; padding: 24px; width: 100%; max-width: 420px; box-shadow: var(--a-sh); }
+.auth-modal { background: #fff; border-radius: 14px; padding: 24px; width: 100%; max-width: 420px; max-height: calc(100vh - 32px); overflow-y: auto; box-shadow: var(--a-sh); }
 .auth-modal h3 { font-family: var(--a-display); margin: 0 0 6px; font-size: 20px; }
 .auth-modal p { color: var(--a-mute); margin: 0 0 16px; }
 .auth-modal-actions { display: flex; gap: 10px; margin-top: 16px; }

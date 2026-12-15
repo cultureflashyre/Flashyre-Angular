@@ -70,6 +70,7 @@ export const jwtInterceptor: HttpInterceptorFn = (req, next) => {
     'login-forgot-password/',
     'login-reset-password/',
     'api/captcha/',
+    'api/privacy/public/',
   ];
   const isAuthRequest = authEndpoints.some(endpoint => req.url.includes(endpoint));
 

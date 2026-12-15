@@ -31,6 +31,7 @@ export class JobPostingWorkflowComponent implements OnInit {
   jobUniqueId: string | null = null;
   isEditMode = false;
   isSubmitting = false;
+  errorMessage = '';
 
   // Data from child components
   jobDetailsData: any = null;
@@ -150,13 +151,19 @@ export class JobPostingWorkflowComponent implements OnInit {
     const token = this.authService.getJWTToken();
     if (!token) { this.spinner.hide(); return; }
 
+    this.errorMessage = '';
     this.interviewService.finalizeJobPost(this.jobUniqueId!, this.interviewData, token).subscribe({
       next: () => {
         this.workflowService.clearWorkflow();
         // Optionally show a success message before navigating
         this.router.navigate(['/job-post-list']);
       },
-      error: (err) => console.error("Failed to finalize job", err),
+      error: (err) => {
+        console.error("Failed to finalize job", err);
+        this.errorMessage = err.error?.message || 'The job could not be saved. Please try again.';
+        this.isSubmitting = false;
+        this.spinner.hide();
+      },
       complete: () => {
         this.isSubmitting = false;
         this.spinner.hide();

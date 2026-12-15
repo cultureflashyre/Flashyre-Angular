@@ -148,7 +148,6 @@
                 <div class="radio-group-container">
                     <div class="radio-option"><input type="radio" id="bt-annually" value="Annually" formControlName="budget_type"><label for="bt-annually">Annually</label></div>
                     <div class="radio-option"><input type="radio" id="bt-monthly" value="Monthly" formControlName="budget_type"><label for="bt-monthly">Monthly</label></div>
-                    <div class="radio-option"><input type="radio" id="bt-weekly" value="Weekly" formControlName="budget_type"><label for="bt-weekly">Weekly</label></div>
                 </div>
                 @if (jobForm.get('budget_type')?.touched && jobForm.get('budget_type')?.errors) { <div class="field-error-message">Budget type is required.</div> }
             </div>

@@ -263,6 +263,7 @@
                           </div>
                         }
                       </div>
+                      <app-consent-boxes [group]="signupForm"></app-consent-boxes>
                       <app-captcha action="signup" (captchaData)="onCaptchaData($event)"></app-captcha>
                       <div id="signup-signin-container" class="signup-corporate1-signup-and-signin-container">
                         <button

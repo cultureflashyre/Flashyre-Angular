@@ -29,6 +29,7 @@
     "data:to-excel": "node tools/json-to-excel.mjs",
     "data:from-excel": "node tools/excel-to-json.mjs",
     "load:local": "k6 run load/k6/candidate-list.js",
+    "api:types": "npx --yes openapi-typescript@7 ./src/app/api-types/openapi.json -o ./src/app/api-types/schema.d.ts",
     "qa:runner": "node tools/qa-runner.mjs",
     "start:qa": "node tools/start-with-runner.mjs"
   },

@@ -463,13 +463,14 @@ describe('IntakeDrawerComponent', () => {
       discardPeriodicTasks();
     }));
 
-    it('gives up after 75 seconds with a message and keeps the file attachable', fakeAsync(() => {
+    it('gives up after about 5 minutes with a message and keeps the file attachable', fakeAsync(() => {
       open(person());
       startParse();
       answerStatus({ status: 'PROCESSING' });
-      for (let i = 1; i < 25; i++) {
+      for (let i = 1; i < 100; i++) {
         tick(3000);
         answerStatus({ status: 'PROCESSING' });
+        if (i === 25) { expect(component.parsing).toBeTrue(); }   // past the old 75 s limit, still reading
       }
       expect(component.parsing).toBeFalse();
       expect(component.parseMessage).toBe('Parsing took too long, you can still save the file.');

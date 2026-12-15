@@ -3,6 +3,7 @@ import { CommonModule } from '@angular/common';
 import { FormBuilder, FormGroup, Validators, ReactiveFormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterModule, RouterLink } from '@angular/router';
 import { CollectionFormService, PublicFormDetails } from '../../services/collection-form.service';
+import { apiErrorCode, apiErrorMessage } from '../../shared/api-error-message';
 import { nameValidator, normalizeEmail, normalizeName, normalizePhone } from './field-normalizers';
 
 @Component({
@@ -121,6 +122,12 @@ export class PublicApplyComponent implements OnInit {
           ]));
         }
         
+        // The new backend sends the policy link fields (possibly empty) and refuses a submit without both ticks
+        if ('privacy_policy_url' in details) {
+          this.applyForm.addControl('age_confirmed', this.fb.control(false, Validators.requiredTrue));
+          this.applyForm.addControl('terms_accepted', this.fb.control(false, Validators.requiredTrue));
+        }
+
         // If resume is required, make file validation mandatory
         if (details.require_resume) {
           this.fileError = 'Resume is required.';
@@ -128,7 +135,7 @@ export class PublicApplyComponent implements OnInit {
       },
       error: (err) => {
         console.error('Failed to load form details', err);
-        this.errorMessage = err.error?.error || 'Form not found or no longer active.';
+        this.errorMessage = apiErrorMessage(err, 'Form not found or no longer active.');
         this.isLoading = false;
       }
     });
@@ -154,9 +161,9 @@ export class PublicApplyComponent implements OnInit {
       return;
     }
 
-    // 2. Size check (5MB)
-    if (file.size > 5 * 1024 * 1024) {
-      this.fileError = 'File size exceeds the 5MB limit.';
+    // 2. Size check: 1 MB is the most the new backend takes (the old one takes more)
+    if (file.size > 1024 * 1024) {
+      this.fileError = 'File size exceeds the 1MB limit.';
       return;
     }
 
@@ -305,6 +312,9 @@ export class PublicApplyComponent implements OnInit {
     if (this.selectedFile) {
       formData.append('resume', this.selectedFile);
     }
+    for (const name of ['age_confirmed', 'terms_accepted']) {
+      if (this.applyForm.contains(name)) formData.append(name, String(this.applyForm.value[name]));
+    }
 
     this.formService.submitPublicForm(this.formId, formData).subscribe({
       next: () => {
@@ -317,13 +327,31 @@ export class PublicApplyComponent implements OnInit {
         if (err.status === 429) {
           const retryAfter = err.headers?.get('Retry-After') || err.headers?.get('X-Retry-After');
           const waitMinutes = retryAfter ? Math.ceil(parseInt(retryAfter, 10) / 60) : 5;
-          this.errorMessage = err.error?.error || `You've submitted too many applications. Please try again in ${waitMinutes} minute(s).`;
+          this.errorMessage = typeof err.error?.error === 'string' && err.error.error
+            || `You've submitted too many applications. Please try again in ${waitMinutes} minute(s).`;
         } else {
-          this.errorMessage = this.serverErrorText(err.error?.error)
+          const fieldText = apiErrorCode(err) === 'VALIDATION_ERROR' ? this.serverErrorText(err.error.error.details) : '';
+          this.errorMessage = fieldText
+            || apiErrorMessage(err, '')
+            || this.serverErrorText(err.error?.error)
             || 'Failed to submit application. Please refresh the page and try again.';
         }
         this.isSubmitting = false;
+        this.refreshFormToken();
       }
+    });
+  }
+
+  /** A token can be used once, so a failed submit needs a new one. Typed values stay. */
+  private refreshFormToken(): void {
+    this.formService.getPublicFormDetails(this.formId).subscribe({
+      next: details => {
+        if (this.formDetails && details.form_token) {
+          this.formDetails = { ...this.formDetails, form_token: details.form_token };
+          this.formLoadTimestamp = Date.now();
+        }
+      },
+      error: err => console.error('Could not refresh the form token', err)
     });
   }
 

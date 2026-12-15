@@ -1,5 +1,6 @@
 
 import { Component, OnInit, OnDestroy } from '@angular/core';
+import { Location } from '@angular/common';
 import { RouterModule, Router, NavigationEnd } from '@angular/router';
 import { NgxSpinnerModule } from 'ngx-spinner';
 import { ToastNotificationComponent } from './components/toast-notification/toast-notification.component';
@@ -25,14 +26,16 @@ export class AppComponent implements OnInit, OnDestroy {
 
   constructor(
     private notificationService: ApprovalNotificationService,
-    private router: Router
+    private router: Router,
+    private location: Location
   ) {}
 
   ngOnInit(): void {
     // Check if token exists before initializing global listeners on startup
     const token = typeof localStorage !== 'undefined' ? localStorage.getItem('jwtToken') : null;
-    const currentUrl = this.router.url;
-    const isPublicRoute = currentUrl.includes('/login') || currentUrl.includes('/signup');
+    // the router has not navigated yet here, so read the address itself
+    const currentUrl = this.location.path();
+    const isPublicRoute = this.isPublicUrl(currentUrl);
 
     if (token && !isPublicRoute) {
       if (!this.notificationService.isListeningActive()) {
@@ -48,7 +51,7 @@ export class AppComponent implements OnInit, OnDestroy {
       .subscribe((event: NavigationEnd) => {
         const hasToken = typeof localStorage !== 'undefined' ? !!localStorage.getItem('jwtToken') : false;
         const targetUrl = event.urlAfterRedirects || event.url;
-        const isAuthOrPublicPage = targetUrl.includes('/login') || targetUrl.includes('/signup');
+        const isAuthOrPublicPage = this.isPublicUrl(targetUrl);
 
         if (hasToken && !isAuthOrPublicPage) {
           if (!this.notificationService.isListeningActive()) {
@@ -58,6 +61,11 @@ export class AppComponent implements OnInit, OnDestroy {
           this.notificationService.stopListening();
         }
       });
+  }
+
+  /** Pages that must not call signed-in services. */
+  private isPublicUrl(url: string): boolean {
+    return ['/login', '/signup', '/privacy/', '/privacy-policy', '/terms'].some(part => url.includes(part));
   }
 
   ngOnDestroy(): void {

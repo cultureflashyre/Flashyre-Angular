@@ -7,7 +7,7 @@ import { tap } from 'rxjs/operators';
 import { Router } from '@angular/router';
 import { SocialAuthService } from '@abacritt/angularx-social-login';
 import { jwtDecode } from 'jwt-decode';
-import { clearAllAuthData, isAuthenticated } from '../utils/auth-utils';
+import { clearAllAuthData, endServerSession, isAuthenticated } from '../utils/auth-utils';
 import { AuthBroadcastService } from './auth-broadcast.service';
 
 interface CorporateSignupData {
@@ -214,6 +214,7 @@ async logout(): Promise<void> {
     console.error('Error signing out from social provider:', error);
   } finally {
     // 2. Clear all application session data and notify other tabs
+    endServerSession();
     this.clearTokens(true);
 
     // 3. Redirect the user to the login page.

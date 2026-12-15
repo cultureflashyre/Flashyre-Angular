@@ -1879,6 +1879,7 @@ export class RecruiterWorkflowCandidate implements OnInit, OnDestroy, AfterViewI
     }
 
     this.selectedFile = file;
+    this.stagingId = null;   // a new file: the earlier upload no longer applies
     this.selectedFileName = file.name;
 
     this.isParsingResume = true;
@@ -2302,6 +2303,7 @@ export class RecruiterWorkflowCandidate implements OnInit, OnDestroy, AfterViewI
   }
 
   onCancel(): void {
+    this.stagingId = null;
     this.formVisible = false;
     this.editingCandidateId = null;
     this.candidateForm.reset();

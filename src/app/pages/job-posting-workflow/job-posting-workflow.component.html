@@ -32,6 +32,10 @@
     </div>
   </div>
 
+  @if (errorMessage) {
+    <p role="alert" style="color: #b00020; margin: 0.5rem 0;">{{ errorMessage }}</p>
+  }
+
   <!-- NAVIGATION FOOTER -->
   <div class="workflow-navigation">
     <button class="button-secondary" (click)="onSaveDraft()" [disabled]="isSubmitting">Save Draft & Exit</button>

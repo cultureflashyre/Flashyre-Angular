@@ -323,4 +323,128 @@ describe('PublicApplyComponent', () => {
     expect(ctrl.invalid).toBeTrue();
     expect(ctrl.hasError('maxlength')).toBeTrue();
   });
+
+  describe('age and terms checkboxes', () => {
+    function load(extra: Record<string, unknown>): void {
+      mockFormService.getPublicFormDetails.and.returnValue(of({
+        unique_id: 'test-form-uuid', title: 'Test Position', company_name: 'Test Company', logo_url: '',
+        require_resume: false, is_active: true, form_token: 'token-1', ...extra
+      } as any));
+      fixture = TestBed.createComponent(PublicApplyComponent);
+      component = fixture.componentInstance;
+      fixture.detectChanges();
+    }
+
+    function fill(): void {
+      component.applyForm.patchValue({ name: 'Asha Rao', email: 'asha@example.com', phone_number: '9876543210' });
+    }
+
+    function sentData(): FormData {
+      return mockFormService.submitPublicForm.calls.mostRecent().args[1] as FormData;
+    }
+
+    const urls = { privacy_policy_url: 'https://example.com/privacy', terms_url: 'https://example.com/terms' };
+
+    it('requires both boxes and sends them when the server sends policy links', fakeAsync(() => {
+      load(urls);
+      mockFormService.submitPublicForm.and.returnValue(of({}));
+      fill();
+      expect(component.applyForm.valid).toBeFalse();
+      component.applyForm.patchValue({ age_confirmed: true, terms_accepted: true });
+      expect(component.applyForm.valid).toBeTrue();
+      component.onSubmit();
+      tick(9000);
+      expect(sentData().get('age_confirmed')).toBe('true');
+      expect(sentData().get('terms_accepted')).toBe('true');
+    }));
+
+    it('links both documents', () => {
+      load(urls);
+      const hrefs = Array.from(fixture.nativeElement.querySelectorAll('.consent a'))
+        .map(a => (a as HTMLAnchorElement).getAttribute('href'));
+      expect(hrefs).toEqual([urls.privacy_policy_url, urls.terms_url]);
+      expect(fixture.nativeElement.textContent).toContain('I am 18 years or older.');
+    });
+
+    it('shows no boxes and sends nothing extra for the old backend', fakeAsync(() => {
+      load({});
+      mockFormService.submitPublicForm.and.returnValue(of({}));
+      fill();
+      expect(component.applyForm.contains('age_confirmed')).toBeFalse();
+      expect(fixture.nativeElement.querySelector('.consent')).toBeNull();
+      component.onSubmit();
+      tick(9000);
+      expect(sentData().has('age_confirmed')).toBeFalse();
+      expect(sentData().has('terms_accepted')).toBeFalse();
+    }));
+
+    it('still requires both boxes, without links, when the new backend has no published links', () => {
+      load({ privacy_policy_url: null, terms_url: null });
+      expect(component.applyForm.contains('terms_accepted')).toBeTrue();
+      expect(fixture.nativeElement.querySelectorAll('.consent a').length).toBe(0);
+      expect(fixture.nativeElement.textContent).toContain('Privacy Policy');
+    });
+
+    it('shows the new error message, fetches a fresh token and keeps what was typed', fakeAsync(() => {
+      load({});
+      mockFormService.submitPublicForm.and.returnValue(throwError(() => new HttpErrorResponse({
+        status: 422,
+        error: { error: { code: 'BOT_CHECK_FAILED', message: 'Please try again.', details: {}, request_id: 'r1' } }
+      })));
+      mockFormService.getPublicFormDetails.calls.reset();
+      mockFormService.getPublicFormDetails.and.returnValue(of({ form_token: 'token-2' } as any));
+      fill();
+      const file = new File(['x'], 'cv.pdf');
+      component.selectedFile = file;
+      component.onSubmit();
+      tick(9000);
+      expect(component.errorMessage).toBe('Please try again.');
+      expect(mockFormService.getPublicFormDetails).toHaveBeenCalledTimes(1);
+      expect(component.formDetails?.form_token).toBe('token-2');
+      expect(component.formDetails?.title).toBe('Test Position');
+      expect(component.applyForm.value.name).toBe('Asha Rao');
+      expect(component.selectedFile).toBe(file);
+      expect(component.isSubmitting).toBeFalse();
+    }));
+
+    it('shows the new error message when the form cannot be loaded', () => {
+      mockFormService.getPublicFormDetails.and.returnValue(throwError(() => new HttpErrorResponse({
+        status: 404, error: { error: { code: 'NOT_FOUND', message: 'This form is closed.' } }
+      })));
+      fixture = TestBed.createComponent(PublicApplyComponent);
+      component = fixture.componentInstance;
+      fixture.detectChanges();
+      expect(component.errorMessage).toBe('This form is closed.');
+    });
+  });
+
+  describe('submit error wording', () => {
+    function submitFailing(status: number, body: unknown): void {
+      mockFormService.submitPublicForm.and.returnValue(
+        throwError(() => new HttpErrorResponse({ status, error: body })));
+      component.applyForm.patchValue({ name: 'Asha Rao', email: 'asha@example.com', phone_number: '9876543210' });
+      component.selectedFile = new File(['x'], 'cv.pdf');
+      component.fileError = '';
+      component.onSubmit();
+      tick(9000);
+    }
+
+    it('shows which field the new backend refused', fakeAsync(() => {
+      submitFailing(422, { error: { code: 'VALIDATION_ERROR', message: 'Request validation failed.',
+        details: { email: ['Enter a valid email address.'] }, request_id: 'r' } });
+      expect(component.errorMessage).toBe('Enter a valid email address.');
+    }));
+
+    it('keeps the minutes wording when there are too many submissions', fakeAsync(() => {
+      submitFailing(429, { detail: 'Request was throttled. Expected available in 290 seconds.' });
+      expect(component.errorMessage).toContain('try again in 5 minute(s)');
+    }));
+  });
+
+  it('refuses a resume over 1 MB, the most the backend takes', () => {
+    const file = new File([new Uint8Array(2 * 1024 * 1024)], 'cv.pdf');
+    component.onFileSelected({ target: { files: [file], value: '' } } as unknown as Event);
+    expect(component.fileError).toBe('File size exceeds the 1MB limit.');
+    expect(component.selectedFile).toBeNull();
+  });
 });

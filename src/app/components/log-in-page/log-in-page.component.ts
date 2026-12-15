@@ -120,11 +120,6 @@ export class LogInPage implements OnInit, OnDestroy {
   }
 
   onSubmit() {
-    console.log('onSubmit called', {
-      formValues: this.loginForm.value,
-      isValid: this.loginForm.valid,
-    });
-
     if (this.loginForm.invalid) {
       this.errorMessage = 'Please enter both email and password';
       this.cdr.detectChanges();

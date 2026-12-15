@@ -218,3 +218,13 @@ describe('RecruiterWorkflowCandidate: Add Candidate popup mandatory fields', () 
     });
   });
 });
+
+describe('RecruiterWorkflowCandidate: an uploaded resume belongs to one form', () => {
+  it('closing the form forgets the uploaded resume', () => {
+    const c: any = Object.create(RecruiterWorkflowCandidate.prototype);
+    c.candidateForm = new FormBuilder().group({});
+    c.stagingId = 7;
+    c.onCancel();
+    expect(c.stagingId).toBeNull();
+  });
+});

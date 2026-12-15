@@ -8,7 +8,6 @@ import { NgxSpinnerService } from 'ngx-spinner'; // Import NgxSpinnerService
 import { environment } from '../../../environments/environment';
 import { UserProfileService } from '../../services/user-profile.service';
 import { ThumbnailService } from '../../services/thumbnail.service'; // Import thumbnail service
-import { Console } from 'console';
 import { AuthService } from '../../services/candidate.service'; // Renamed to avoid conflict
 import { CorporateAuthService } from '../../services/corporate-auth.service';
 import { SocialAuthService, GoogleLoginProvider, SocialUser } from '@abacritt/angularx-social-login';
@@ -17,6 +16,7 @@ import { CommonModule, NgClass } from '@angular/common';
 import { GoogleSigninButtonModule } from '@abacritt/angularx-social-login';
 import { AlertMessageComponent } from '../alert-message/alert-message.component';
 import { CaptchaComponent } from '../captcha/captcha.component';
+import { ConsentBoxesComponent, consentControls } from '../consent-boxes/consent-boxes.component';
 
 @Component({
     selector: 'signup-candidate1',
@@ -29,7 +29,7 @@ import { CaptchaComponent } from '../captcha/captcha.component';
         NgClass,
         RouterLink, AlertMessageComponent,
         GoogleSigninButtonModule, CommonModule,
-        CaptchaComponent
+        CaptchaComponent, ConsentBoxesComponent
     ],
 })
 export class SignupCandidate1 implements OnInit {
@@ -72,7 +72,7 @@ export class SignupCandidate1 implements OnInit {
   showPhonePopup: boolean = false;
   isSubmittingPhone: boolean = false;
   popupErrorMessage: string = '';
-  googleUserData: { email: string, first_name: string, last_name: string } | null = null;
+  googleUserData: { idToken: string, email: string, first_name: string, last_name: string } | null = null;
 
   userType: 'candidate' | 'recruiter' | 'admin' | null = 'candidate';
   showRoleSelection = false; // Role is picked with the inline toggle; Candidate by default
@@ -115,6 +115,7 @@ export class SignupCandidate1 implements OnInit {
           Validators.maxLength(15)
         ]],
         confirm_password: ['', [Validators.required]],
+        ...consentControls(),
       // --- NEW FORM CONTROLS ---
         //user_type_radio: ['candidate', Validators.required], // For the radio buttons       
     },
@@ -126,7 +127,8 @@ export class SignupCandidate1 implements OnInit {
       popup_phone_number: ['',
         [Validators.required, Validators.pattern(/^\d{10}$/)],
         [this.phoneExistsValidator()] // Also validate if the phone exists here
-      ]
+      ],
+      ...consentControls()
     });
 
     // --- DIAGNOSTIC LOG ---
@@ -182,6 +184,7 @@ export class SignupCandidate1 implements OnInit {
           } else if (response.status === 'INCOMPLETE_SIGNUP') {
             // New user, show the popup to collect their phone number.
             this.googleUserData = {
+              idToken, // the server takes the e-mail from this, not from the form
               email: response.email,
               first_name: response.first_name,
               last_name: response.last_name
@@ -324,6 +327,8 @@ export class SignupCandidate1 implements OnInit {
     const finalUserData = {
       ...this.googleUserData,
       phone_number: this.phonePopupForm.get('popup_phone_number').value,
+      age_confirmed: this.phonePopupForm.value.age_confirmed,
+      terms_accepted: this.phonePopupForm.value.terms_accepted,
       initials: this.thumbnailService.getUserInitials(`${this.googleUserData.first_name} ${this.googleUserData.last_name}`)
     };
 
@@ -394,7 +399,6 @@ export class SignupCandidate1 implements OnInit {
         // --- DIAGNOSTIC LOG ---
     console.log("onSubmit() triggered. Checking form validity...");
     console.log("Is signupForm valid?", this.signupForm.valid);
-    console.log("Full form value:", this.signupForm.value);
     console.log("Full form errors:", this.signupForm.errors);
 
     const isManualFormValid = 
@@ -404,6 +408,8 @@ export class SignupCandidate1 implements OnInit {
         this.signupForm.get('email').valid &&
         this.signupForm.get('password').valid &&
         this.signupForm.get('confirm_password').valid &&
+        this.signupForm.get('age_confirmed').valid &&
+        this.signupForm.get('terms_accepted').valid &&
         !this.signupForm.hasError('mismatch');
 
     if (isManualFormValid) {
@@ -427,12 +433,13 @@ export class SignupCandidate1 implements OnInit {
         email: this.signupForm.get('email').value,
         password: this.signupForm.get('password').value,
         user_type: userType, // The only change inside this object
+        age_confirmed: this.signupForm.value.age_confirmed,
+        terms_accepted: this.signupForm.value.terms_accepted,
         initials: initials,  // Include initials here
         captcha_id: this.captchaId,
         captcha_answer: this.captchaAnswer
       };
 
-      console.log("cANDIDATE sIGNUP FORM: ", formData);
       
 
       this.http.post(`${this.baseUrl}api/auth/signup/`, formData).subscribe(
@@ -470,12 +477,12 @@ export class SignupCandidate1 implements OnInit {
 
           this.isSubmitting = false;
 
-          if (error.status === 400 && error.error.email) {
+          if (error.status === 400 && error.error?.email) {
             this.errorMessage = 'Email already exists!';
           } else if (error.status === 400 && error.error.phone_number) {
             this.errorMessage = 'Phone number already exists!';
           } else {
-            this.errorMessage = 'Signup failed. Please try again.';
+            this.errorMessage = error.error?.error || 'Signup failed. Please try again.';
           }
           console.log('Error message set to:', this.errorMessage);
         }

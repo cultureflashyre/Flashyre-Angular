@@ -2,16 +2,16 @@
 export const environment = {
   production: true,
   turnstileSiteKey: '0x4AAAAAAFQZ5jdHOg2xswXY',
-  apiUrl: 'https://flashyre-api-prod-cocss5qyka-el.a.run.app/',
-  websocketUrl: 'https://flashyre-api-prod-cocss5qyka-el.a.run.app/',
+  apiUrl: 'https://flashyre-api-prod-248015880631.asia-south1.run.app/',
+  websocketUrl: 'https://flashyre-api-prod-248015880631.asia-south1.run.app/',
 
-  defaultProfilePicture: 'https://storage.googleapis.com/flashyre-prod-b5/default_images/profile-placeholder.jpg',
-  defaultCompanyIcon: 'https://storage.googleapis.com/flashyre-prod-b5/default_images/defaultCompanyIcon.png',
+  defaultProfilePicture: 'https://storage.googleapis.com/cflashyre-prod-b6/default_images/profile-placeholder.jpg',
+  defaultCompanyIcon: 'https://storage.googleapis.com/cflashyre-prod-b6/default_images/defaultCompanyIcon.png',
 
-  fh_logo_thumbnail: 'https://storage.googleapis.com/flashyre-prod-b5/default_images/fh_logo_thumbnail.png',
-  chcs_logo_thumbnail: 'https://storage.googleapis.com/flashyre-prod-b5/default_images/chcs_logo_thumbnail.jfif',
+  fh_logo_thumbnail: 'https://storage.googleapis.com/cflashyre-prod-b6/default_images/fh_logo_thumbnail.png',
+  chcs_logo_thumbnail: 'https://storage.googleapis.com/cflashyre-prod-b6/default_images/chcs_logo_thumbnail.jfif',
 
-  mcq_upload_template: 'https://storage.googleapis.com/flashyre-prod-b5/mcq_question_upload_template/flashyre_mcq_questions_template.xlsx',
+  mcq_upload_template: 'https://storage.googleapis.com/cflashyre-prod-b6/mcq_question_upload_template/flashyre_mcq_questions_template.xlsx',
   googleMapsApiKey: 'AIzaSyA56OIP2FT8Jffc4t8mMT0dUHd8QUdndaI',
   googleClientId: '737159065018-mc8kh5samvktn6mgjov77orl3rn7n4dn.apps.googleusercontent.com',
 

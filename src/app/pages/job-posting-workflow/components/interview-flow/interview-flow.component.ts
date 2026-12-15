@@ -23,7 +23,6 @@ export class InterviewFlowComponent implements OnInit, OnDestroy {
 
   interviewForm: FormGroup;
   isLoading = true;
-  minDateString: string;
   private formChangesSubscription: Subscription;
 
   // Alert properties for local actions (e.g., remove stage)
@@ -39,9 +38,6 @@ export class InterviewFlowComponent implements OnInit, OnDestroy {
   ) {}
 
   ngOnInit(): void {
-    const today = new Date();
-    this.minDateString = today.toISOString().split('T')[0];
-
     this.interviewForm = this.fb.group({
       stages: this.fb.array([])
     });
@@ -100,7 +96,6 @@ export class InterviewFlowComponent implements OnInit, OnDestroy {
     const stageGroup = this.fb.group({
       stage_name: ['Screening', Validators.required],
       custom_stage_name: [''],
-      stage_date: [null, Validators.required],
       mode: ['Online', Validators.required],
       assigned_to: ['', [Validators.required, Validators.email]]
     });
@@ -116,7 +111,6 @@ export class InterviewFlowComponent implements OnInit, OnDestroy {
     const stageGroup = this.fb.group({
       stage_name: [isCustom ? 'Customize' : data.stage_name, Validators.required],
       custom_stage_name: [isCustom ? data.stage_name : ''],
-      stage_date: [data.stage_date, Validators.required],
       mode: [data.mode, Validators.required],
       assigned_to: [data.assigned_to, [Validators.required, Validators.email]]
     });
@@ -174,7 +168,6 @@ export class InterviewFlowComponent implements OnInit, OnDestroy {
   private preparePayload(): any[] {
     return this.stages.value.map((stage: any, index: number) => ({
       stage_name: stage.stage_name === 'Customize' ? stage.custom_stage_name : stage.stage_name,
-      stage_date: stage.stage_date,
       mode: stage.mode,
       assigned_to: stage.assigned_to,
       order: index + 1

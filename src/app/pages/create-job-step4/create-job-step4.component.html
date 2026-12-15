@@ -100,33 +100,7 @@
                     </div>
                   }
                 </div>
-                <!-- 2. Date Picker -->
-                <div class="form-field-wrapper date-field">
-                  <label [for]="'date-input-' + i">Enter Date <span class="required-asterisk">*</span></label>
-                  <div class="compact-date-input-wrapper">
-                    <input
-                      type="date"
-                      formControlName="stage_date"
-                      [min]="minDateString"
-                      [id]="'date-input-' + i"
-                      class="compact-date-input"
-                      (input)="validateDateInput($event, stageControl)"
-                      >
-                    </div>
-                    <!-- Error for invalid format (High Priority) -->
-                    @if (stageControl.get('stage_date')?.hasError('invalidDate') && stageControl.get('stage_date')?.touched) {
-                      <div class="field-error-message">
-                        A valid date is required.
-                      </div>
-                    }
-                    <!-- Error for empty field (Low Priority) -->
-                    @if (stageControl.get('stage_date')?.hasError('required') && !stageControl.get('stage_date')?.hasError('invalidDate') && stageControl.get('stage_date')?.touched) {
-                      <div class="field-error-message">
-                        Date is Required
-                      </div>
-                    }
-                  </div>
-                  <!-- 3. Mode Dropdown -->
+                  <!-- 2. Mode Dropdown -->
                   <div class="form-field-wrapper mode-field">
                     <label [for]="'mode-select-' + i">Interview Mode <span class="required-asterisk">*</span></label>
                     <select formControlName="mode" [id]="'mode-select-' + i">

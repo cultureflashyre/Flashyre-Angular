@@ -7,7 +7,6 @@ import { environment } from 'src/environments/environment';
 import { InterviewService, InterviewStage } from 'src/app/services/interview.service';
 import { CorporateAuthService } from 'src/app/services/corporate-auth.service';
 import { FormBuilder, FormGroup, Validators, FormArray } from '@angular/forms';
-import { formatDate } from '@angular/common';
 
 import { RouterModule } from '@angular/router'
 import { CommonModule } from '@angular/common'
@@ -36,7 +35,6 @@ export class RecruiterViewJobApplications1 implements OnInit, AfterViewInit {
 
   showAddStagePopup = false;
   newStageForm: FormGroup;
-  minDateString: string;
   isSubmitting = false;
 
   showJdDropdown = false;
@@ -155,8 +153,6 @@ export class RecruiterViewJobApplications1 implements OnInit, AfterViewInit {
     this.fetchJobDetails();
     this.fetchInterviewStages();
 
-    const today = new Date();
-    this.minDateString = today.toISOString().split('T')[0];
     this.initializeNewStageForm();
   }
   
@@ -681,7 +677,7 @@ private _generateAssessmentPdf(data: any): void {
 
   openCV(url: string): void {
     if (url) {
-      if (url.includes('storage.googleapis.com') || url.startsWith('resumes/') || url.startsWith('staging_resumes/') || url.includes('/media/')) {
+      if (url.startsWith('/api/documents/') || url.includes('storage.googleapis.com') || url.startsWith('resumes/') || url.startsWith('staging_resumes/') || url.includes('/media/')) {
         const apiUrl = environment.apiUrl;
         this.http.get<{ signed_url: string }>(`${apiUrl}api/files/signed-url/?file_path=${encodeURIComponent(url)}`).subscribe({
           next: (res) => window.open(res.signed_url, '_blank'),
@@ -885,7 +881,6 @@ private _generateAssessmentPdf(data: any): void {
     this.newStageForm = this.fb.group({
       stage_name: ['Screening', Validators.required],
       custom_stage_name: [''],
-      stage_date: [null, Validators.required],
       mode: ['Online', Validators.required],
       assigned_to: ['', [Validators.required, Validators.email]]
     });
@@ -954,7 +949,6 @@ private _generateAssessmentPdf(data: any): void {
     this.pendingStageData = {
       id: 0,
       stage_name: newStageName, // Use the trimmed name
-      stage_date: formatDate(formValue.stage_date, 'yyyy-MM-dd', 'en-US'),
       mode: formValue.mode,
       assigned_to: formValue.assigned_to,
       order: 0,
@@ -985,7 +979,7 @@ private _generateAssessmentPdf(data: any): void {
         
       },
       error: (err) => {
-        const errorMessage = err.error?.errors ? `Failed to add stage: ${JSON.stringify(err.error.errors)}` : 'Failed to add stage: An unknown server error occurred.';
+        const errorMessage = err.error?.message ? `Failed to add stage: ${err.error.message}` : err.error?.errors ? `Failed to add stage: ${JSON.stringify(err.error.errors)}` : 'Failed to add stage: An unknown server error occurred.';
         this.openAlert(errorMessage, ['OK']);
         console.error('Failed to add stage:', err);
         this.isSubmitting = false;

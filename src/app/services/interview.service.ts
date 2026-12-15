@@ -15,7 +15,7 @@ import { environment } from '../../environments/environment';
 export interface InterviewStage {
   id: number; // This is now correctly expected from the API
   stage_name: string;
-  stage_date: string;
+  stage_date?: string; // not asked or kept any more
   mode: string;
   assigned_to: string;
   order: number;

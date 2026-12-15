@@ -10,13 +10,13 @@ export const environment = {
   apiUrl: 'http://localhost:8000/',
   websocketUrl: 'http://localhost:8000/',
 
-  defaultProfilePicture: 'https://storage.googleapis.com/cflashyre-dev-b2/media/profile-placeholder.jpg',
-  defaultCompanyIcon: 'https://storage.googleapis.com/cflashyre-dev-b2/media/defaultCompanyIcon.png',
+  defaultProfilePicture: 'https://storage.googleapis.com/cflashyre-dev-b6/media/profile-placeholder.jpg',
+  defaultCompanyIcon: 'https://storage.googleapis.com/cflashyre-dev-b6/media/defaultCompanyIcon.png',
 
-  fh_logo_thumbnail: 'https://storage.googleapis.com/cflashyre-dev-b2/media/fh_logo_thumbnail.png',
-  chcs_logo_thumbnail: 'https://storage.googleapis.com/cflashyre-dev-b2/media/chcs_logo_thumbnail.jfif',
+  fh_logo_thumbnail: 'https://storage.googleapis.com/cflashyre-dev-b6/media/fh_logo_thumbnail.png',
+  chcs_logo_thumbnail: 'https://storage.googleapis.com/cflashyre-dev-b6/media/chcs_logo_thumbnail.jfif',
 
-  mcq_upload_template: 'https://storage.googleapis.com/cflashyre-dev-b2/mcq_question_upload_template/flashyre_mcq_questions_template.xlsx',
+  mcq_upload_template: 'https://storage.googleapis.com/cflashyre-dev-b6/mcq_question_upload_template/flashyre_mcq_questions_template.xlsx',
   googleMapsApiKey: 'AIzaSyCZ6jeukC7-cGmgCBGPEkAhKQO7Ruxa8AU',
   googleClientId: '970909670920-6r0aibmfor13ti355uh8avfqd4nsaiqf.apps.googleusercontent.com',
 

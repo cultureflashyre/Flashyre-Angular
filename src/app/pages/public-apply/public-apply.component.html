@@ -216,13 +216,34 @@
                 <p class="file-info" *ngIf="selectedFile">
                   {{ selectedFile.name }} ({{ (selectedFile.size / 1024 / 1024) | number:'1.1-2' }} MB)
                 </p>
-                <p class="upload-subtext" *ngIf="!selectedFile">PDF, DOCX, or DOC (Max 5MB)</p>
+                <p class="upload-subtext" *ngIf="!selectedFile">PDF, DOCX, or DOC (Max 1MB)</p>
               </div>
             </div>
             
             <div class="validation-error" *ngIf="fileError">
               <span>{{ fileError }}</span>
             </div>
+          </div>
+        </div>
+
+        <!-- Age and terms (new backend only) -->
+        <div class="consent" *ngIf="applyForm.contains('terms_accepted')">
+          <label class="consent-row">
+            <input type="checkbox" formControlName="age_confirmed">
+            <span>I am 18 years or older.</span>
+          </label>
+          <label class="consent-row">
+            <input type="checkbox" formControlName="terms_accepted">
+            <span>I have read the
+              <a *ngIf="formDetails.privacy_policy_url; else policyName" [href]="formDetails.privacy_policy_url" target="_blank" rel="noopener">Privacy Policy</a>
+              <ng-template #policyName>Privacy Policy</ng-template>
+              and
+              <a *ngIf="formDetails.terms_url; else termsName" [href]="formDetails.terms_url" target="_blank" rel="noopener">Terms and Conditions</a>
+              <ng-template #termsName>Terms and Conditions</ng-template>.
+            </span>
+          </label>
+          <div class="validation-error" *ngIf="(applyForm.get('age_confirmed')?.invalid && applyForm.get('age_confirmed')?.touched) || (applyForm.get('terms_accepted')?.invalid && applyForm.get('terms_accepted')?.touched)">
+            <span>Please tick both boxes to apply.</span>
           </div>
         </div>
 

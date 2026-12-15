@@ -1,3 +1,4 @@
+import { endServerSession } from '../../utils/auth-utils';
 import { Component, OnInit, OnDestroy, Input } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { RouterModule, Router } from '@angular/router';
@@ -99,6 +100,7 @@ export class RecruiterSidebarComponent implements OnInit, OnDestroy {
 
   onLogout(): void {
     this.notificationService.stopListening();
+    endServerSession();
     localStorage.clear();
     sessionStorage.clear();
     this.router.navigate(['/login']);

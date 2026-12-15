@@ -1,5 +1,6 @@
 // src/app/app.routes.ts
 
+import { LEGAL_ROUTES } from './pages/legal/legal.routes';
 import { Routes } from '@angular/router';
 import { authGuard } from './guards/auth.guard';
 
@@ -333,6 +334,28 @@ export const routes: Routes = [
       .then(m => m.JobMatchingScoreComponent),
     canActivate: [authGuard],
     data: { roles: ['admin', 'recruiter'] }
+  },
+  ...LEGAL_ROUTES,
+  {
+    path: 'privacy/verify',
+    loadComponent: () =>
+      import('./pages/privacy-link/privacy-link.component')
+        .then(m => m.PrivacyLinkComponent),
+    data: { mode: 'verify' }
+  },
+  {
+    path: 'privacy/notice/accept',
+    loadComponent: () =>
+      import('./pages/privacy-link/privacy-link.component')
+        .then(m => m.PrivacyLinkComponent),
+    data: { mode: 'accept' }
+  },
+  {
+    path: 'privacy/notice/decline',
+    loadComponent: () =>
+      import('./pages/privacy-link/privacy-link.component')
+        .then(m => m.PrivacyLinkComponent),
+    data: { mode: 'decline' }
   },
   {
     path: '**',

@@ -16,9 +16,9 @@ import { PlaceEntry } from '../../services/location-autocomplete.service';
 /** Resume limit, as enforced by the server. */
 export const RESUME_MAX_BYTES = 20 * 1024 * 1024;
 const RESUME_EXTENSIONS = ['pdf', 'doc', 'docx'];
-/** The resume status is polled every 3 s, up to 25 times (75 s). */
+/** The resume status is polled every 3 s, up to 100 times (5 minutes). */
 const POLL_EVERY_MS = 3000;
-const POLL_MAX_ATTEMPTS = 25;
+const POLL_MAX_ATTEMPTS = 100;
 const NO_TEXT_MESSAGE = 'The file has no readable text (it may be blank or a scan). You can still save the file.';
 
 /**

@@ -1,13 +1,13 @@
-import { Component, Input, OnChanges, SimpleChanges, TemplateRef, OnInit, AfterViewInit, ViewChild, ElementRef, OnDestroy, Output, EventEmitter, ChangeDetectorRef } from '@angular/core';
-import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
+import { Component, Input, OnChanges, SimpleChanges, OnInit, OnDestroy, Output, EventEmitter, ChangeDetectorRef } from '@angular/core';
 import { JobsService } from '../../services/job.service';
 import { ActivatedRoute, Router } from '@angular/router';
 import { AuthService } from '../../services/candidate.service';
 import { Subject } from 'rxjs';
 import { takeUntil } from 'rxjs/operators';
-import { environment } from 'src/environments/environment';
 import { AlertMessageComponent } from '../alert-message/alert-message.component';
-import { NgClass, NgTemplateOutlet, DecimalPipe, DatePipe,TitleCasePipe } from '@angular/common';
+import { NgClass, DecimalPipe, DatePipe, TitleCasePipe } from '@angular/common';
+import { MatchRingComponent } from '../match-ring/match-ring.component';
+import { experienceText, jobLocations, jobSkills, salaryText } from 'src/app/utils/job-display';
 
 @Component({
     selector: 'candidate-job-details',
@@ -17,21 +17,15 @@ import { NgClass, NgTemplateOutlet, DecimalPipe, DatePipe,TitleCasePipe } from '
     imports: [
         AlertMessageComponent,
         NgClass,
-        NgTemplateOutlet,
         DecimalPipe,
         DatePipe,
-        TitleCasePipe // Ensure TitleCasePipe is imported for the template
+        TitleCasePipe, // Ensure TitleCasePipe is imported for the template
+        MatchRingComponent,
     ],
 })
-export class CandidateJobDetailsComponent implements OnInit, OnChanges, AfterViewInit, OnDestroy {
+export class CandidateJobDetailsComponent implements OnInit, OnChanges, OnDestroy {
   @Input() rootClassName: string = 'candidate-default-root';
   @Input() job: any | null = null;
-  @Input() text: TemplateRef<any> | null = null;
-  @Input() text1: TemplateRef<any> | null = null;
-  @Input() text2: TemplateRef<any> | null = null;
-  @Input() text3: TemplateRef<any> | null = null;
-  @Input() button: TemplateRef<any> | null = null;
-  @Input() button1: TemplateRef<any> | null = null;
   @Input() activeTab: 'recommended' | 'saved' | 'applied' = 'recommended';
   @Input() allAssessments: any[] = [];
   @Output() applicationRevoked = new EventEmitter<number>();
@@ -41,11 +35,12 @@ export class CandidateJobDetailsComponent implements OnInit, OnChanges, AfterVie
   @Output() jobDisliked = new EventEmitter<any>();
   @Output() jobUndisliked = new EventEmitter<any>();
 
-  safeJobDescription: SafeHtml;
+  safeJobDescription = '';
 
-  @ViewChild('mobileBar') mobileBar: ElementRef;
-  @ViewChild('mobileMatchingBar') mobileMatchingBar: ElementRef;
-  @ViewChild('desktopMatchingLoader') desktopMatchingLoader: ElementRef;
+  readonly salaryText = salaryText;
+  readonly experienceText = experienceText;
+  readonly jobSkills = jobSkills;
+  readonly jobLocations = jobLocations;
 
   // job: any = {
   //   job_id: null,
@@ -69,23 +64,17 @@ export class CandidateJobDetailsComponent implements OnInit, OnChanges, AfterVie
   //   attempts_remaining: null,
   //   matching_score: 0 // Initialize for template safety
   // };
-  userProfile: any = {};
   loading: boolean = false;
   errorMessage: string | null = null;
-  progress: number = 0;
-  public matchingScore: number | null = null; // Internal property for matching score
-  fillColor: string = '#4D91C6';
-  matchingScoreFillColor: string = '#4D91C6';
-  matchingScoreStrokeDasharray: string = '0 25.12';
-  defaultProfilePicture: string = environment.defaultProfilePicture;
-  
-  isMobile: boolean = window.innerWidth < 767;
+  /** Match percentage, loaded once by the page for all jobs. */
+  @Input() matchingScore: number | null = null;
+  /** True when the selected job was just applied to from a card. */
+  @Input() alreadyApplied = false;
   isProcessing: boolean = false;
   isApplied: boolean = false;
   successMessage: string | null = null;
   private destroy$ = new Subject<void>();
 
-  private isViewInitialized = false;
   private attemptsFromNavigation: number | null = null;
 
   isProcessingDislike: boolean = false;
@@ -100,18 +89,12 @@ export class CandidateJobDetailsComponent implements OnInit, OnChanges, AfterVie
   alertButtons: string[] = [];
 
   constructor(
-    private sanitizer: DomSanitizer,
     private jobService: JobsService,
     private router: Router,
     private route: ActivatedRoute,
     private authService: AuthService,
     private cdr: ChangeDetectorRef
-  ) {
-    window.addEventListener('resize', () => {
-      this.isMobile = window.innerWidth < 767;
-      this.updateProgressBar(this.matchingScore, this.progress);
-    });
-  }
+  ) {}
 
   get dateLabel(): string {
     switch (this.activeTab) {
@@ -235,9 +218,6 @@ export class CandidateJobDetailsComponent implements OnInit, OnChanges, AfterVie
       this.attemptsFromNavigation = params['attempts'] !== undefined ? +params['attempts'] : null;
     });
 
-    this.progress = 100.0;
-    this.loadUserProfile();
-
     this.jobService.jobInteraction$.pipe(takeUntil(this.destroy$)).subscribe(interaction => {
       if (this.job && this.job.job_id && interaction.jobId === this.job.job_id.toString()) {
         if (interaction.type === 'dislike') {
@@ -248,11 +228,6 @@ export class CandidateJobDetailsComponent implements OnInit, OnChanges, AfterVie
         this.cdr.detectChanges();
       }
     });
-  }
-
-  ngAfterViewInit() {
-    this.isViewInitialized = true;
-    this.setProgressBarState();
   }
 
   navigateToAssessment(assessmentId: number): void {
@@ -283,13 +258,9 @@ export class CandidateJobDetailsComponent implements OnInit, OnChanges, AfterVie
         this.loading = true; // Briefly show loading
         this.errorMessage = null;
         this.successMessage = null;
-        this.isApplied = false;
+        this.isApplied = this.alreadyApplied;
 
         // Directly use the passed job object
-        this.matchingScore = null;
-        this.fetchMatchingScore(newJob.job_id); // Fetch score for the new job
-        this.fetchInteractionStatus(); // Check if disliked/saved
-        this.setProgressBarState();
 
         let description = newJob.description || '';
 
@@ -297,44 +268,13 @@ export class CandidateJobDetailsComponent implements OnInit, OnChanges, AfterVie
         // This ensures the formatting is displayed correctly in the HTML view.
         description = description.replace(/\\n/g, '<br>').replace(/\n/g, '<br>');
 
-        // Sanitize and assign
-        this.safeJobDescription = this.sanitizer.bypassSecurityTrustHtml(description);
+        // Plain string: Angular sanitizes it when bound to [innerHTML].
+        this.safeJobDescription = description;
         
         this.loading = false; // Turn off loading
       } else {
         this.resetJob();
       }
-    }
-  }
-
-  private fetchMatchingScore(jobId: number): void {
-    if (jobId === null || jobId === undefined) return;
-
-    this.authService.getMatchScores([jobId])
-      .pipe(takeUntil(this.destroy$))
-      .subscribe({
-        next: scoresMap => {
-          const fetchedScore = scoresMap[jobId];
-          this.matchingScore = fetchedScore !== undefined ? fetchedScore : 0;
-          this.setProgressBarState();
-          this.cdr.detectChanges();
-        },
-        error: err => {
-          console.error(`Failed to fetch matching score for job ${jobId}:`, err);
-          this.matchingScore = 0;
-          this.setProgressBarState();
-          this.cdr.detectChanges();
-        }
-      });
-  }
-
-  private loadUserProfile(): void {
-    try {
-      const profileData = localStorage.getItem('userProfile');
-      this.userProfile = profileData ? JSON.parse(profileData) : { profile_picture_url: null };
-    } catch (error) {
-      console.error('Error parsing user profile data from local storage:', error);
-      this.userProfile = { profile_picture_url: null };
     }
   }
 
@@ -372,41 +312,6 @@ export class CandidateJobDetailsComponent implements OnInit, OnChanges, AfterVie
   //     }
   //   });
   // }
-
-  private async fetchInteractionStatus(): Promise<void> {
-    const userId = localStorage.getItem('user_id');
-    const jobIdStr = this.job?.job_id?.toString();
-
-    if (!userId || !jobIdStr) {
-      this.isDisliked = false;
-      this.isSaved = false;
-      return;
-    }
-
-    this.isDisliked = false;
-    this.isSaved = false;
-    
-    // Check cache for dislike status
-    const cachedDisliked = await this.getDislikedJobsFromCache(userId);
-    if (cachedDisliked) {
-      this.isDisliked = cachedDisliked.includes(jobIdStr);
-      this.cdr.detectChanges();
-    }
-    
-    // Fetch latest dislike status from API
-    this.authService.getDislikedJobs(userId).subscribe(response => {
-      const dislikedJobs = response.disliked_jobs.map((job: any) => job.job_id.toString());
-      this.isDisliked = dislikedJobs.includes(jobIdStr);
-      this.cacheDislikedJobs(userId, dislikedJobs);
-      this.cdr.detectChanges();
-    });
-
-    // Fetch saved status from API
-    this.authService.getSavedJobs(userId).subscribe(response => {
-      this.isSaved = response.saved_jobs.includes(this.job.job_id);
-      this.cdr.detectChanges();
-    });
-  }
 
   onDislike(event: MouseEvent): void {
     event.stopPropagation();
@@ -518,13 +423,11 @@ export class CandidateJobDetailsComponent implements OnInit, OnChanges, AfterVie
   private resetJob(): void {
   this.job = null; // Clear the input job
   this.matchingScore = null;
-  this.progress = 0;
   this.errorMessage = null;
   this.isApplied = false;
   this.isDisliked = false;
   this.isSaved = false;
   this.loading = false;
-  this.setProgressBarState();
   this.cdr.detectChanges();
 }
 
@@ -543,7 +446,7 @@ export class CandidateJobDetailsComponent implements OnInit, OnChanges, AfterVie
         },
         error: (error) => {
           this.isProcessing = false;
-          this.openAlert(error.error?.error || 'Failed to apply for this job', ['Close']);
+          this.openAlert(error.message || 'Failed to apply for this job', ['Close']);
         }
       });
   }
@@ -567,8 +470,6 @@ export class CandidateJobDetailsComponent implements OnInit, OnChanges, AfterVie
           this.isProcessing = false;
           this.jobService.clearCache();
           this.applicationRevoked.emit(this.job.job_id);
-          // Replaced browser alert() with your custom component
-          this.openAlert('Application revoked successfully!', ['Close']);
           this.resetJob();
         },
         error: (err) => {
@@ -583,58 +484,5 @@ export class CandidateJobDetailsComponent implements OnInit, OnChanges, AfterVie
   ngOnDestroy(): void {
     this.destroy$.next();
     this.destroy$.complete();
-  }
-
-  handleImageError(event: Event): void {
-    (event.target as HTMLImageElement).src = this.defaultProfilePicture;
-  }
-
-  private getFillColor(value: number): string {
-    if (value <= 40) return 'red';
-    if (value <= 60) return 'orange';
-    if (value <= 75) return '#4D91C6';
-    if (value <= 84) return 'lightgreen';
-    return 'darkgreen';
-  }
-
-  private setProgressBarState(): void {
-    if (this.matchingScore !== null && typeof this.matchingScore !== 'undefined' && this.matchingScore >= 0) { 
-      this.updateProgressBar(this.matchingScore, this.progress);
-    } else {
-      this.updateProgressBar(0, this.progress);
-    }
-    this.cdr.detectChanges();
-  }
-
-  private updateProgressBar(percentage: number | null, companyPercentage: number): void { 
-    const actualMatchingScore = Math.min(percentage || 0, 100); 
-    const actualProgress = Math.min(companyPercentage, 100);
-
-    this.fillColor = this.getFillColor(actualProgress);
-    this.matchingScoreFillColor = this.getFillColor(actualMatchingScore);
-
-    if (this.isMobile) {
-      if (this.mobileBar?.nativeElement) {
-        this.mobileBar.nativeElement.style.width = `${actualProgress}%`;
-        this.mobileBar.nativeElement.style.backgroundColor = this.fillColor;
-      }
-      if (this.mobileMatchingBar?.nativeElement) {
-        this.mobileMatchingBar.nativeElement.style.width = percentage !== null ? `${actualMatchingScore}%` : '0%';
-        this.mobileMatchingBar.nativeElement.style.backgroundColor = this.matchingScoreFillColor;
-      }
-    } else {
-      const radius = 4;
-      const circumference = 2 * Math.PI * radius;
-      if (this.desktopMatchingLoader?.nativeElement) {
-         if (percentage !== null) {
-            const strokeLength = (actualMatchingScore / 100) * circumference;
-            this.matchingScoreStrokeDasharray = `${strokeLength} ${circumference}`;
-         } else {
-            this.matchingScoreStrokeDasharray = `0 ${circumference}`;
-         }
-         this.desktopMatchingLoader.nativeElement.style.stroke = this.matchingScoreFillColor;
-      }
-    }
-    this.progress = Math.round(actualProgress);
   }
 }

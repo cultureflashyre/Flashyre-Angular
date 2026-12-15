@@ -108,7 +108,7 @@
               </ng-container>
             </a>
             <a
-              href="https://example.com"
+              href="/terms"
               target="_blank"
               rel="noreferrer noopener"
               class="thq-body-small"
@@ -125,7 +125,7 @@
               </ng-container>
             </a>
             <a
-              href="https://example.com"
+              href="/privacy-policy"
               target="_blank"
               rel="noreferrer noopener"
               class="thq-body-small"
@@ -264,28 +264,32 @@
         </span>
         <div class="footer8-footer-links3">
           <span class="thq-body-small">
+            <a href="/privacy-policy" target="_blank" rel="noopener">
             <ng-container>
               <ng-template #defaultPrivacyLink>
                 <div class="footer8-fragment15">
-                  <span class="footer8-text24">/privacy</span>
+                  <span class="footer8-text24">Privacy Policy</span>
                 </div>
               </ng-template>
               <ng-container
                 *ngTemplateOutlet="privacyLink ? privacyLink : defaultPrivacyLink"
               ></ng-container>
             </ng-container>
+            </a>
           </span>
           <span class="thq-body-small">
+            <a href="/terms" target="_blank" rel="noopener">
             <ng-container>
               <ng-template #defaultTermsLink>
                 <div class="footer8-fragment18">
-                  <span class="footer8-text27">/terms</span>
+                  <span class="footer8-text27">Terms and Conditions</span>
                 </div>
               </ng-template>
               <ng-container
                 *ngTemplateOutlet="termsLink ? termsLink : defaultTermsLink"
               ></ng-container>
             </ng-container>
+            </a>
           </span>
           <span class="thq-body-small">
             <ng-container>

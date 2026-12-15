@@ -241,6 +241,7 @@ export class ProfileOverviewPage implements OnInit, OnDestroy, AfterViewInit {
       case 5: // Certifications
         if (this.certificationComponent) {
           formIsEmpty = this.certificationComponent.isFormEmpty();
+          hasDeletions = this.certificationComponent.hasPendingDeletions;
         }
         break;
       // Step 1 (Basic Info) doesn't have a traditional form, so we always treat it as a "save" action.

@@ -1,94 +1,151 @@
 <div class="job-cards-container">
-  <div class="job-cards-job-cards-main-container">
-    <!-- Loading state indicator -->
-    @if (isLoading) {
-      <div class="job-cards-loading">
-        <span>Loading jobs...</span>
-      </div>
-    }
+  <!-- Loading state indicator -->
+  @if (isLoading) {
+    <div class="job-cards-message"><span>Loading jobs...</span></div>
+  }
 
-    <!-- Error message display -->
-    @if (errorMessage && !isLoading) {
-      <div class="job-cards-error">
-        <span>{{ errorMessage }}</span>
-      </div>
-    }
+  <!-- Error message display -->
+  @if (errorMessage && !isLoading) {
+    <div class="job-cards-message error"><span>{{ errorMessage }}</span></div>
+  }
 
-    <!-- Message for when filters result in no matches -->
-    @if (noMatchesFound && !isLoading && !errorMessage) {
-      <div class="job-cards-no-jobs">
-        <span>No jobs match your current filters.</span>
-      </div>
-    }
+  <!-- Message for when filters result in no matches -->
+  @if (noMatchesFound && !isLoading && !errorMessage) {
+    <div class="job-cards-message"><span>No jobs match your current filters.</span></div>
+  }
 
-    <!-- Message for when there are no jobs in the current view (e.g., "Saved Jobs" is empty) -->
-    @if (!isLoading && !errorMessage && !noMatchesFound && jobsToDisplay.length === 0) {
-      <div class="job-cards-no-jobs">
-        <span>No jobs available in this category.</span>
-      </div>
-    }
+  <!-- Message for when there are no jobs in the current view -->
+  @if (!isLoading && !errorMessage && !noMatchesFound && jobsToDisplay.length === 0) {
+    <div class="job-cards-message"><span>No jobs available in this category.</span></div>
+  }
 
-    <!-- Job card list, displayed when there are jobs and no loading/error states -->
-    @for (job of jobsToDisplay; track job; let i = $index) {
-      <div
+  <div class="job-list">
+    @for (job of jobsToDisplay; track job.job_id) {
+      <article
+        class="job-card"
+        [ngClass]="['pal-' + (job.job_id % 8), selectedJobId === job.job_id ? 'clicked' : '']"
+        tabindex="0"
         (click)="selectJob(job)"
-        class="job-cards-job-cards-first-container"
-        [ngClass]="{'clicked': selectedJobId === job.job_id}"
-        >
-        <div class="job-cards-job-card-job-details-container">
-          <div class="job-cards-company-logo-container">
-            <!-- Display company logo if available -->
-            @if (job.logo) {
-              <img
-                alt="{{ job.company_name || 'Company' }} logo"
-                [src]="job.logo"
-                class="job-cards-company-image"
-                />
-            } @else {
-              <div class="avatar-icon">
-                {{ job.initials }}
+        (keydown.enter)="selectJob(job)"
+      >
+        <div class="sparkles" aria-hidden="true">
+          <span class="sparkle"></span><span class="sparkle"></span><span class="sparkle"></span>
+          <span class="sparkle"></span><span class="sparkle"></span><span class="sparkle"></span>
+        </div>
+
+        <div class="job-card-top">
+          @if (job.logo) {
+            <img class="job-logo" [src]="job.logo" [alt]="(job.company_name || 'Company') + ' logo'" />
+          } @else {
+            <div class="job-logo avatar-icon">{{ job.initials }}</div>
+          }
+          <div class="job-info">
+            <div class="job-title">{{ job.title || 'Unknown Job' }}</div>
+            <div class="job-company-row">
+              <span [title]="job.company_name || 'Unknown Company'">{{ job.company_name || 'Unknown Company' }}</span>
+              <span class="dot"></span>
+              <span>{{ jobLocations(job).join(', ') || '-' }}</span>
+              @if (postedText(job.created_at); as posted) {
+                <span class="dot"></span>
+                <span>{{ posted }}</span>
+              }
+            </div>
+          </div>
+          @if (matchScores[job.job_id] !== undefined) {
+            <div class="match-score">
+              <match-ring [pct]="matchScores[job.job_id]" [size]="48" [stroke]="4"></match-ring>
+              <span class="match-label">Match</span>
+            </div>
+          }
+        </div>
+
+        <div class="job-tags">
+          @if (activeTab === 'applied' || applyState[job.job_id] === 'applied') { <span class="job-tag accent">Applied ✓</span> }
+          @if (job.job_type) { <span class="job-tag accent">{{ job.job_type }}</span> }
+          @if (experienceText(job); as exp) { <span class="job-tag">{{ exp }}</span> }
+          @if (salaryText(job); as salary) { <span class="job-tag">{{ salary }}</span> }
+          @for (skill of jobSkills(job).slice(0, 3); track skill) { <span class="job-tag">{{ skill }}</span> }
+        </div>
+
+        <!-- Expands on hover or focus -->
+        <div class="job-card-reveal">
+          <div class="job-card-reveal-inner">
+            @if (plainDescription(job)) {
+              <p class="job-desc-compact">{{ plainDescription(job) }}</p>
+            }
+
+            <div class="expand-grid">
+              <div class="expand-kv"><span class="k">Experience</span><span class="v">{{ experienceText(job) || '-' }}</span></div>
+              <div class="expand-kv"><span class="k">Salary</span><span class="v">{{ salaryText(job) || '-' }}</span></div>
+              <div class="expand-kv"><span class="k">Work Mode</span><span class="v">{{ job.workplace_type || '-' }}</span></div>
+              <div class="expand-kv"><span class="k">Job Type</span><span class="v">{{ job.job_type || '-' }}</span></div>
+            </div>
+
+            @if (jobSkills(job).length) {
+              <div class="expand-skills-row">
+                @for (skill of jobSkills(job); track skill) { <span class="job-tag accent">{{ skill }}</span> }
               </div>
             }
-            <!-- Fallback to company initials if no logo -->
-          </div>
-          <div class="job-cards-role-company-location-main-container">
-            <div class="job-cards-role-company-location-container">
-              <!-- Job Title -->
-              <span class="job-cards-job-role-text">
-                @if (text) {
-                  <ng-container *ngTemplateOutlet="text"></ng-container>
+
+            <!-- Hidden when the breakdown is unavailable (the server has no analysis for this job). -->
+            @if (breakdownOf(job) !== 'error') {
+            <button type="button" class="for-you-link" [class.open]="whyOpen.has(job.job_id)"
+              [attr.aria-expanded]="whyOpen.has(job.job_id)" (click)="toggleWhy($event, job)">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3z"/></svg>
+              Why this matches you
+            </button>
+            }
+            @if (whyOpen.has(job.job_id) && breakdownOf(job) !== 'error') {
+              <div class="for-you-panel" (click)="$event.stopPropagation()">
+                @if (breakdownOf(job); as b) {
+                  @if (b !== 'error') {
+                    <div class="for-you-msg">
+                      You match {{ b.matched.length }} of {{ b.matched.length + b.missing.length }} required skills{{ b.matched.length ? ': ' + b.matched.join(', ') : '' }}.
+                    </div>
+                    @if (b.missing.length) {
+                      <div class="for-you-msg">Skills to build: {{ b.missing.join(', ') }}.</div>
+                    }
+                  }
                 } @else {
-                  <div class="job-cards-fragment1">
-                    <span class="job-cards-text1">{{ job.title || 'Unknown Job' }}</span>
-                  </div>
+                  <div class="for-you-msg">Loading skill analysis...</div>
                 }
-              </span>
-              <!-- Company Name -->
-              <span class="job-cards-company-name-text">
-                @if (text1) {
-                  <ng-container *ngTemplateOutlet="text1"></ng-container>
+              </div>
+            }
+
+            <div class="job-card-footer">
+              <div class="job-actions-primary">
+                @if (activeTab === 'applied' || applyState[job.job_id] === 'applied') {
+                  <span class="btn applied">Applied</span>
+                } @else if (activeTab === 'disliked') {
+                  <button type="button" class="btn btn-primary" (click)="act($event, undislikeRequested, job)">Undo</button>
                 } @else {
-                  <div class="job-cards-fragment2">
-                    <span class="job-cards-text2"
-                    [title]="job.company_name || 'Unknown Company'">
-                    {{ job.company_name || 'Unknown Company' }}</span>
-                  </div>
+                  <button type="button" class="btn btn-primary" [disabled]="applyState[job.job_id] === 'applying'" (click)="act($event, applyRequested, job)">
+                    {{ applyState[job.job_id] === 'applying' ? 'Applying...' : 'Apply' }}
+                  </button>
                 }
-              </span>
-              <!-- Location and Job Type -->
-              <span class="job-cards-job-location-text">
-                @if (text2) {
-                  <ng-container *ngTemplateOutlet="text2"></ng-container>
-                } @else {
-                  <div class="job-cards-fragment3">
-                    <span class="job-cards-text3">{{ job.location || '-' }} ({{ job.job_type || '-' }})</span>
-                  </div>
-                }
-              </span>
+                <button type="button" class="btn btn-outline" (click)="act($event, jobSelected, job)">View more details →</button>
+              </div>
+              @if (activeTab === 'saved') {
+                <div class="job-actions-secondary">
+                  <button type="button" class="icon-btn" title="Remove from saved" aria-label="Remove from saved" (click)="act($event, unsaveRequested, job)">
+                    <svg viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.8"><path d="M6 3h12a1 1 0 011 1v17l-7-4-7 4V4a1 1 0 011-1z"/></svg>
+                  </button>
+                </div>
+              }
+              @if (activeTab === 'recommended') {
+                <div class="job-actions-secondary">
+                  <button type="button" class="icon-btn" title="Save" aria-label="Save job" (click)="act($event, saveRequested, job)">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 3h12a1 1 0 011 1v17l-7-4-7 4V4a1 1 0 011-1z"/></svg>
+                  </button>
+                  <button type="button" class="icon-btn dislike" title="Not interested" aria-label="Not interested" (click)="act($event, dislikeRequested, job)">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14 15v5a2 2 0 01-2 2l-1-6H4a1 1 0 01-1-1.2l2-8A1 1 0 016 6h9m0 9V4m0 11h3.5A1.5 1.5 0 0020 13.7L18.8 6.3A1.5 1.5 0 0017.3 5H15"/></svg>
+                  </button>
+                </div>
+              }
             </div>
           </div>
         </div>
-      </div>
+      </article>
     }
   </div>
 </div>

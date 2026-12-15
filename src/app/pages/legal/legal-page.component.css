@@ -1,0 +1,12 @@
+:host { display: block; width: 100%; background: #f7f7fb; min-height: 100vh; }
+.legal { box-sizing: border-box; max-width: 860px; margin: 0 auto; padding: 24px 20px 64px; color: #1f2933; line-height: 1.65; }
+.legal-nav { display: flex; flex-wrap: wrap; gap: 16px; margin-bottom: 24px; }
+.legal-nav a { color: #3b2f8f; }
+:host ::ng-deep article h1 { font-size: 2rem; margin: 0 0 8px; }
+:host ::ng-deep article h2 { font-size: 1.3rem; margin: 32px 0 8px; }
+:host ::ng-deep article h3 { font-size: 1.1rem; margin: 24px 0 8px; }
+:host ::ng-deep .legal-table { overflow-x: auto; margin: 16px 0; }
+:host ::ng-deep table { border-collapse: collapse; width: 100%; font-size: 0.95rem; }
+:host ::ng-deep th,
+:host ::ng-deep td { border: 1px solid #d9d9e3; padding: 8px 10px; text-align: left; vertical-align: top; }
+:host ::ng-deep th { background: #eeedf7; }

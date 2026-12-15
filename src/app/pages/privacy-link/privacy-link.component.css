@@ -1,0 +1,50 @@
+.privacy-page {
+  min-height: 100vh;
+  background: #f5f6fa;
+  font-family: Inter, Arial, sans-serif;
+}
+
+.privacy-header {
+  padding: 16px 24px;
+}
+
+.privacy-logo {
+  height: 40px;
+}
+
+.privacy-card {
+  max-width: 480px;
+  margin: 48px auto;
+  padding: 32px;
+  background: #fff;
+  border-radius: 12px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.08);
+}
+
+.privacy-card h1 {
+  margin-top: 0;
+  font-size: 22px;
+}
+
+.privacy-button {
+  padding: 12px 20px;
+  border: 0;
+  border-radius: 8px;
+  background: #5b3df5;
+  color: #fff;
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.privacy-button.danger {
+  background: #c62828;
+}
+
+.privacy-button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.privacy-error {
+  color: #c62828;
+}

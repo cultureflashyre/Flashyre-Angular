@@ -415,13 +415,11 @@ export class JobMatchingScoreComponent implements OnInit {
     return 'Experience does not align with requirement constraints.';
   }
 
+  // Locations are compared by city name; the new database holds no map position for a job.
   getLocationText(score: number): string {
-    if (score >= 100) return 'Candidate is within a 10km radius of the job location.';
-    if (score >= 85) return 'Candidate distance is within a 10-25km radius.';
-    if (score >= 60) return 'Candidate distance is within a 25-50km radius.';
-    if (score >= 30) return 'Candidate distance is within a 50-100km radius (Consider remote or relocation).';
-    if (score > 0) return 'Candidate is over 100km away (Relocation likely required).';
-    return 'No overlapping location data found or extreme distance.';
+    if (score >= 100) return "The candidate's preferred location matches the job location.";
+    if (score > 0) return 'Part of the location matches.';
+    return 'No matching location found.';
   }
 
   // --- Rating History Modal Methods ---

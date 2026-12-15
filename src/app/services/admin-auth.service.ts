@@ -4,7 +4,7 @@ import { Observable } from 'rxjs';
 import { environment } from '../../environments/environment';
 import { Router } from '@angular/router';
 
-import { clearAllAuthData } from '../utils/auth-utils';
+import { clearAllAuthData, endServerSession } from '../utils/auth-utils';
 import { AuthBroadcastService } from './auth-broadcast.service';
 
 @Injectable({
@@ -38,6 +38,7 @@ export class AdminAuthService {
 
   logout(): void {
     this.authBroadcastService.broadcastLogout();
+    endServerSession();
     clearAllAuthData();
     this.router.navigate(['/login']);
   }

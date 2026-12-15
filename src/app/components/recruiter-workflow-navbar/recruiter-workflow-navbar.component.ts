@@ -1,3 +1,4 @@
+import { endServerSession } from '../../utils/auth-utils';
 import {
   Component,
   Input,
@@ -76,6 +77,7 @@ export class RecruiterWorkflowNavbarComponent implements OnInit {
 
 
   onLogout() {
+    endServerSession();
     localStorage.clear();
     sessionStorage.clear();
     this.router.navigate(['/login']);

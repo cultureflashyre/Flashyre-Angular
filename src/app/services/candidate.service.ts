@@ -6,7 +6,7 @@ import { Router } from '@angular/router';
 import { tap, catchError } from 'rxjs/operators';
 import { SocialAuthService } from '@abacritt/angularx-social-login';
 import { jwtDecode } from 'jwt-decode';
-import { clearAllAuthData, isAuthenticated } from '../utils/auth-utils';
+import { clearAllAuthData, endServerSession, isAuthenticated } from '../utils/auth-utils';
 import { AuthBroadcastService } from './auth-broadcast.service';
 
 @Injectable({
@@ -97,6 +97,7 @@ async logout(): Promise<void> {
     console.error('Error signing out from social provider:', error);
   } finally {
     // 2. Clear all your application's session data and notify other tabs
+    endServerSession();
     this.clearTokens(true);
 
     // 3. Redirect the user to the login page.
@@ -136,7 +137,7 @@ async logout(): Promise<void> {
     return this.http.post(`${this.apiUrl}api/apply/`, payload, { headers: this.getAuthHeaders() }).pipe(
       catchError(error => {
         console.error('Error in applyForJob:', error);
-        return throwError(() => new Error('Failed to apply for job'));
+        return throwError(() => new Error(error.error?.error || 'Failed to apply for job'));
       })
     );
   }

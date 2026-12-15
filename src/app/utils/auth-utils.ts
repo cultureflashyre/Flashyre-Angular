@@ -1,4 +1,5 @@
 // src/app/utils/auth-utils.ts
+import { environment } from '../../environments/environment';
 import { jwtDecode } from 'jwt-decode';
 
 export const AUTH_STORAGE_KEYS = [
@@ -66,4 +67,24 @@ export function isTokenExpired(token: string | null, thresholdMs: number = 0): b
   } catch {
     return true;
   }
+}
+
+/**
+ * Ends this sign-in on the server too, so its refresh token cannot bring the session back.
+ * Call it before the stored tokens are cleared. Never delays or blocks signing out.
+ */
+export function endServerSession(): void {
+  if (typeof localStorage === 'undefined') return;
+  const access = localStorage.getItem('jwtToken');
+  const refresh = localStorage.getItem('refreshToken');
+  if (!access && !refresh) return;
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (access) headers['Authorization'] = `Bearer ${access}`;
+  fetch(`${environment.apiUrl}api/auth/logout/`, {
+    method: 'POST',
+    headers,
+    credentials: 'include',
+    keepalive: true,
+    body: JSON.stringify(refresh ? { refresh } : {})
+  }).catch(() => undefined);
 }

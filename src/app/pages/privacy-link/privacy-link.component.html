@@ -1,0 +1,29 @@
+<div class="privacy-page">
+  <header class="privacy-header">
+    <a routerLink="/" title="Flashyre Home">
+      <img src="/assets/main-logo/logo%20-%20flashyre(1500px)-200h.png" alt="Flashyre Logo" class="privacy-logo">
+    </a>
+  </header>
+
+  <main class="privacy-card" aria-live="polite">
+    <h1>{{ copy.title }}</h1>
+
+    <p *ngIf="state === 'done'">{{ copy.done }}</p>
+    <p *ngIf="state === 'invalid'">This link is no longer valid.</p>
+
+    <ng-container *ngIf="state !== 'done' && state !== 'invalid'">
+      <p>{{ copy.text }}</p>
+      <p class="privacy-error" *ngIf="state === 'failed'">Something went wrong. Please try again.</p>
+      <button type="button" class="privacy-button" [class.danger]="mode === 'decline'"
+              [disabled]="state === 'working'" (click)="confirm()">
+        {{ state === 'working' ? 'Please wait...' : copy.button }}
+      </button>
+    </ng-container>
+  </main>
+
+  <p>
+    <a href="/privacy-policy" target="_blank" rel="noopener">Privacy Policy</a>
+    &middot;
+    <a href="/terms" target="_blank" rel="noopener">Terms and Conditions</a>
+  </p>
+</div>

@@ -27,15 +27,7 @@
             Custom name is required.
           </div>
         </div>
-        <!-- 2. Date Picker -->
-        <div class="form-field-wrapper date-field">
-          <label for="date-input-popup">Enter Date <span class="required-asterisk">*</span></label>
-          <input type="date" formControlName="stage_date" [min]="minDateString" id="date-input-popup" class="form-input">
-          <div *ngIf="newStageForm.get('stage_date')?.touched && newStageForm.get('stage_date')?.errors?.required" class="field-error-message">
-            Date is required.
-          </div>
-        </div>
-        <!-- 3. Mode Dropdown -->
+        <!-- 2. Mode Dropdown -->
         <div class="form-field-wrapper mode-field">
           <label for="mode-select-popup">Interview Mode <span class="required-asterisk">*</span></label>
           <select formControlName="mode" id="mode-select-popup" class="form-select">

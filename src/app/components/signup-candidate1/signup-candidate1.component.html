@@ -38,9 +38,10 @@
           <div class="auth-err error-text">Phone number already exists.</div>
         }
       </div>
+      <app-consent-boxes [group]="phonePopupForm"></app-consent-boxes>
       <div class="auth-modal-actions">
         <button type="button" class="auth-btn ghost" (click)="cancelGoogleSignup()">Cancel</button>
-        <button type="button" class="auth-btn" (click)="onPhoneSubmit()" [disabled]="phonePopupForm.get('popup_phone_number').invalid || isSubmittingPhone">
+        <button type="button" class="auth-btn" (click)="onPhoneSubmit()" [disabled]="phonePopupForm.invalid || isSubmittingPhone">
           @if (!isSubmittingPhone) {
             <span>Create account</span>
           }
@@ -245,6 +246,8 @@
           </div>
 
           </div>
+
+          <app-consent-boxes [group]="signupForm"></app-consent-boxes>
 
           <app-captcha action="signup" (captchaData)="onCaptchaData($event)"></app-captcha>
 

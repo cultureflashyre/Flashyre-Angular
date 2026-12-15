@@ -66,11 +66,15 @@ describe('JobMatchingScoreComponent - Enterprise Test Matrix (60+ Scenarios)', (
 
     mockAdbRequirementService.getActiveRequirementsList.and.returnValue(of(mockJobs));
     mockJobScoreService.getMatchingScores.and.returnValue(of({
-      count: 2,
-      results: [
+      requirement_id: 10,
+      requirement_title: 'Senior Full Stack Engineer',
+      client_name: 'Acme Corp',
+      total_candidates: 2,
+      candidates: [
         createMockCandidate({ candidate_id: 101, name: 'Alice Smith', score: 85 }),
         createMockCandidate({ candidate_id: 102, name: 'Bob Jones', score: 65, email: 'bob.jones@example.com' })
       ],
+      needs_info_candidates: [],
       skipped_candidates: []
     }));
     mockCandidateService.getCandidateRatings.and.returnValue(of([
@@ -904,12 +908,9 @@ describe('JobMatchingScoreComponent - Enterprise Test Matrix (60+ Scenarios)', (
     });
 
     it('14.12 getLocationText should return geographic proximity description', () => {
-      expect(component.getLocationText(100)).toContain('within a 10km radius');
-      expect(component.getLocationText(85)).toContain('within a 10-25km radius');
-      expect(component.getLocationText(60)).toContain('within a 25-50km radius');
-      expect(component.getLocationText(35)).toContain('within a 50-100km radius');
-      expect(component.getLocationText(10)).toContain('over 100km away');
-      expect(component.getLocationText(0)).toContain('No overlapping location data');
+      expect(component.getLocationText(100)).toContain('location matches');
+      expect(component.getLocationText(50)).toContain('Part of the location');
+      expect(component.getLocationText(0)).toContain('No matching location');
     });
   });
 });

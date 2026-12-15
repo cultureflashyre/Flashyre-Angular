@@ -1,7 +1,6 @@
 import { Component, HostListener, OnInit } from '@angular/core';
-import { FormBuilder, FormGroup, FormArray, Validators, AbstractControl } from '@angular/forms';
+import { FormBuilder, FormGroup, FormArray, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
-import { formatDate } from '@angular/common';
 import { AdminJobCreationWorkflowService } from '../../services/admin-job-creation-workflow.service';
 import { CorporateAuthService } from '../../services/corporate-auth.service';
 import { InterviewService, InterviewStage } from '../../services/interview.service';
@@ -33,7 +32,6 @@ export class AdminCreateJobStep4Component implements OnInit {
   isLoading = true;
   isSubmitting = false;
   isEditMode = false;
-  minDateString: string;
 
   showAlert = false;
   alertMessage = '';
@@ -88,8 +86,6 @@ export class AdminCreateJobStep4Component implements OnInit {
       this.router.navigate(['/create-job']);
       return;
     }
-    const today = new Date();
-    this.minDateString = today.toISOString().split('T')[0];
 
     this.interviewForm = this.fb.group({
       stages: this.fb.array([])
@@ -140,7 +136,6 @@ export class AdminCreateJobStep4Component implements OnInit {
     const stageGroup = this.fb.group({
       stage_name: [isCustom ? 'Customize' : data.stage_name, Validators.required],
       custom_stage_name: [isCustom ? data.stage_name : ''],
-      stage_date: [data.stage_date, Validators.required],
       mode: [data.mode, Validators.required],
       assigned_to: [data.assigned_to, [Validators.required, Validators.email]]
     });
@@ -168,7 +163,6 @@ export class AdminCreateJobStep4Component implements OnInit {
     const stageGroup = this.fb.group({
       stage_name: ['Screening', Validators.required],
       custom_stage_name: [''],
-      stage_date: [null, Validators.required],
       mode: ['Online', Validators.required],
       assigned_to: ['', [Validators.required, Validators.email]]
     });
@@ -200,7 +194,6 @@ export class AdminCreateJobStep4Component implements OnInit {
       lastStage.reset({
         stage_name: 'Screening',
         custom_stage_name: '',
-        stage_date: null,
         mode: 'Online',
         assigned_to: ''
       });
@@ -215,18 +208,6 @@ export class AdminCreateJobStep4Component implements OnInit {
     }
   }
   // --- MODIFICATION END ---
-
-  validateDateInput(event: Event, stageControl: AbstractControl) {
-    const inputElement = event.target as HTMLInputElement;
-    const dateControl = stageControl.get('stage_date');
-    if (!dateControl) return;
-    if (inputElement.validity.badInput) {
-      dateControl.setErrors({ 'invalidDate': true });
-    } else if (dateControl.hasError('invalidDate')) {
-      dateControl.setErrors(null);
-      dateControl.updateValueAndValidity();
-    }
-  }
 
   onSubmit(): void {
     // This function is linked to the form's (ngSubmit) but we handle submission
@@ -338,7 +319,7 @@ export class AdminCreateJobStep4Component implements OnInit {
         this.isSubmitting = false;
       },
       error: (err) => {
-        this.showErrorPopup(`Draft save failed: ${err.message || 'Server error'}`);
+        this.showErrorPopup(`Draft save failed: ${err.error?.message || err.message || 'Server error'}`);
         this.isSubmitting = false;
       }
     });
@@ -362,7 +343,7 @@ export class AdminCreateJobStep4Component implements OnInit {
         this.isSubmitting = false;
       },
       error: (err) => {
-        this.showErrorPopup(`Finalization failed: ${err.message || 'Server error'}`);
+        this.showErrorPopup(`Finalization failed: ${err.error?.message || err.message || 'Server error'}`);
         this.isSubmitting = false;
       }
     });
@@ -394,7 +375,7 @@ export class AdminCreateJobStep4Component implements OnInit {
         this.isSubmitting = false;
       },
       error: (err) => {
-        this.showErrorPopup(`Finalization failed: ${err.message || 'Server error'}`);
+        this.showErrorPopup(`Finalization failed: ${err.error?.message || err.message || 'Server error'}`);
         this.isSubmitting = false;
       }
     });
@@ -405,7 +386,6 @@ export class AdminCreateJobStep4Component implements OnInit {
     const formStages = this.stages.value;
     return formStages.map((stage: any, index: number) => ({
       stage_name: stage.stage_name === 'Customize' ? stage.custom_stage_name : stage.stage_name,
-      stage_date: formatDate(stage.stage_date, 'yyyy-MM-dd', 'en-US'),
       mode: stage.mode,
       assigned_to: stage.assigned_to,
       order: index + 1,

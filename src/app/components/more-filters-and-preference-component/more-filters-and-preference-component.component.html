@@ -32,25 +32,6 @@
             </ng-container>
           </span>
         </div>
-        <div id="preference-container" class="more-filters-and-preference-component-preference-container" (click)="setTab('preferences')" [ngClass]="{'active-tab': activeTab === 'preferences'}">
-          <span
-            id="preference-text"
-            class="more-filters-and-preference-component-preference-text"
-          >
-            <ng-container>
-              <ng-template #defaultPreferenceText>
-                <div class="more-filters-and-preference-component-fragment48">
-                  <span class="more-filters-and-preference-component-text68">
-                    Preferences
-                  </span>
-                </div>
-              </ng-template>
-              <ng-container
-                *ngTemplateOutlet="preferenceText ? preferenceText : defaultPreferenceText"
-              ></ng-container>
-            </ng-container>
-          </span>
-        </div>
       </div>
       <svg
         width="24"
