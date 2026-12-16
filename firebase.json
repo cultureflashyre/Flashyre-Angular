@@ -10,13 +10,6 @@
       "**/.*",
       "**/node_modules/**"
     ],
-    "redirects": [
-      {
-        "source": "/f/:slug",
-        "destination": "https://flashyre-api-216806582507.asia-south1.run.app/api/share/:slug/",
-        "type": 302
-      }
-    ],
     "rewrites": [
       {
         "source": "**",
