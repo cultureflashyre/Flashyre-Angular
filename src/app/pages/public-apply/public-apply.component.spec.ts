@@ -74,7 +74,7 @@ describe('PublicApplyComponent', () => {
     form.controls['name'].setValue('Admin User');
     form.controls['email'].setValue('admin@test.com');
     form.controls['phone_number'].setValue('1234567890');
-    form.controls['gender'].setValue('Male');
+    form.controls['gender'].setValue('male');
 
     expect(form.valid).toBeTrue();
   });
@@ -93,7 +93,7 @@ describe('PublicApplyComponent', () => {
     component.applyForm.controls['name'].setValue('Admin User');
     component.applyForm.controls['email'].setValue('admin@test.com');
     component.applyForm.controls['phone_number'].setValue('1234567890');
-    component.applyForm.controls['gender'].setValue('Male');
+    component.applyForm.controls['gender'].setValue('male');
     component.selectedFile = new File([''], 'resume.pdf');
     component.fileError = ''; // the real file-selection flow clears the error once the file passes validation
 
