@@ -180,14 +180,11 @@ svg { display: block; }
 .jd-empty svg { width: 58px; height: 58px; opacity: .35; }
 .jd-empty b { color: var(--jfy-text-dim); font-size: 16px; }
 .jd-empty span { font-size: 13px; }
-.subtabs { display: flex; gap: 8px; margin: 0 0 14px; }
-.subtab { padding: 7px 16px; border: 2px solid var(--jfy-border-dark); border-radius: 999px; background: transparent; color: var(--jfy-text-dim); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
-.subtab.active { background: var(--jfy-bg-card); color: var(--jfy-primary-dark); }
 .toast-action { margin-left: 12px; border: 0; background: none; color: var(--jfy-primary-dark); font: inherit; font-weight: 700; text-decoration: underline; cursor: pointer; }
 .retry-btn { display: block; margin: 12px auto; padding: 9px 22px; border: 2px solid var(--jfy-border-dark); border-radius: 999px; background: var(--jfy-bg-card); color: var(--jfy-primary-dark); font: inherit; font-weight: 600; cursor: pointer; }
 
 .toast {
-  position: fixed; bottom: 26px; left: 50%; transform: translateX(-50%); z-index: 2000;
+  position: fixed; top: 92px; left: 50%; transform: translateX(-50%); z-index: 2000;
   background: var(--jfy-bg-card); backdrop-filter: var(--jfy-glass); -webkit-backdrop-filter: var(--jfy-glass);
   border: 2px solid var(--jfy-border-dark); color: var(--jfy-primary-dark); padding: 13px 22px;
   border-radius: 999px; font-size: 13.5px; font-weight: 600; box-shadow: var(--jfy-shadow-hover);

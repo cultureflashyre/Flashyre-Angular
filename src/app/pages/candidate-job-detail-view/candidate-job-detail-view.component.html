@@ -164,9 +164,17 @@
             type="button"
             id="saved-container"
             class="tab"
-            [class.active-tab]="activeTab === 'saved' || activeTab === 'disliked'"
+            [class.active-tab]="activeTab === 'saved'"
             (click)="selectSavedTab()">
             Saved ({{ savedJobCount }})
+          </button>
+          <button
+            type="button"
+            id="disliked-container"
+            class="tab"
+            [class.active-tab]="activeTab === 'disliked'"
+            (click)="selectDislikedTab()">
+            Not interested ({{ dislikedJobCount }})
           </button>
           <button
             type="button"
@@ -185,13 +193,6 @@
           </select>
         </label>
       </div>
-
-      @if (activeTab === 'saved' || activeTab === 'disliked') {
-        <div class="subtabs">
-          <button type="button" class="subtab" [class.active]="activeTab === 'saved'" (click)="selectSavedTab()">Saved ({{ savedJobCount }})</button>
-          <button type="button" class="subtab" [class.active]="activeTab === 'disliked'" (click)="selectDislikedTab()">Not interested ({{ dislikedJobCount }})</button>
-        </div>
-      }
 
       <job-cards
         [selectedJobId]="selectedJobId"
