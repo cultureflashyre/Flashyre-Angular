@@ -6,6 +6,7 @@ import { jwtInterceptor } from './jwt.interceptor';
 import { DPoPCryptoService } from '../services/dpop-crypto.service';
 import { CorporateAuthService } from '../services/corporate-auth.service';
 import { AuthService } from '../services/candidate.service';
+import { tokenStore } from '../utils/token-store';
 
 /** An old, expired session in the browser must not get in the way of the public privacy links. */
 describe('jwtInterceptor on public privacy addresses', () => {
@@ -15,7 +16,7 @@ describe('jwtInterceptor on public privacy addresses', () => {
   const router = jasmine.createSpyObj('Router', ['navigate']);
 
   beforeEach(() => {
-    localStorage.setItem('jwtToken', expired);
+    tokenStore.setAccess(expired);
     TestBed.configureTestingModule({
       providers: [
         provideHttpClient(withInterceptors([jwtInterceptor])),
@@ -30,7 +31,7 @@ describe('jwtInterceptor on public privacy addresses', () => {
     backend = TestBed.inject(HttpTestingController);
   });
 
-  afterEach(() => localStorage.removeItem('jwtToken'));
+  afterEach(() => tokenStore.setAccess(null));
 
   it('sends the request as it is: no token, no refresh first', async () => {
     http.post('http://api.test/api/privacy/public/verify/', { token: 't' }).subscribe({ error: () => {} });

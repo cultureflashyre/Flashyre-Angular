@@ -2,6 +2,7 @@
 import { inject } from '@angular/core';
 import { Router, CanActivateFn } from '@angular/router';
 import { jwtDecode } from 'jwt-decode';
+import { tokenStore } from '../utils/token-store';
 
 interface JwtPayload {
   exp: number;
@@ -23,7 +24,7 @@ export const authGuard: CanActivateFn = (route, state) => {
 
   console.log('Functional AuthGuard executing for route:', state.url);
 
-  const token = localStorage.getItem('jwtToken');
+  const token = tokenStore.getAccess();
   const userType = localStorage.getItem('userType'); // e.g., 'candidate', 'admin', 'recruiter'
   // We treat the string 'true' as boolean true
   const isSuperUser = localStorage.getItem('isSuperUser') === 'true'; 

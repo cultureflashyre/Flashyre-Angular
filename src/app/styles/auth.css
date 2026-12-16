@@ -256,3 +256,12 @@
   .auth-brand .auth-testi { display: none; }
   .auth-card { padding: 16px 24px; }
 }
+
+/* ---------- accessibility: touch targets and focus ---------- */
+.auth-root .auth-foot a,
+.auth-root .auth-lbl a,
+.auth-root .consent a { display: inline-block; min-height: 24px; line-height: 24px; }
+.auth-root input[type="checkbox"] { width: 20px; height: 20px; }
+.auth-root .consent label { min-height: 24px; align-items: center; }
+.auth-root .auth-btn { min-height: 44px; }
+.auth-root .auth-google:focus-within { outline: 2px solid var(--a-brand); outline-offset: 2px; border-radius: 6px; }

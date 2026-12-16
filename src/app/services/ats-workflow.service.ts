@@ -2,6 +2,7 @@ import { Injectable } from '@angular/core';
 import { HttpClient, HttpHeaders } from '@angular/common/http'; // Import HttpHeaders
 import { Observable } from 'rxjs';
 import { environment } from '../../environments/environment';
+import { tokenStore } from '../utils/token-store';
 
 @Injectable({ providedIn: 'root' })
 export class AtsWorkflowService {
@@ -11,7 +12,7 @@ export class AtsWorkflowService {
 
   // Helper to get Auth Headers
   private getAuthHeaders(): HttpHeaders {
-    const token = localStorage.getItem('jwtToken');
+    const token = tokenStore.getAccess();
     return new HttpHeaders({
       'Authorization': `Bearer ${token}`,
       'Content-Type': 'application/json'

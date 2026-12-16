@@ -11,6 +11,7 @@ import { FormsModule } from '@angular/forms'
 
 import { LogInPage } from 'src/app/components/log-in-page/log-in-page.component';
 import { LoginPageNavbar } from 'src/app/components/login-page-navbar/login-page-navbar.component';
+import { tokenStore } from '../../utils/token-store';
 
 @Component({
   selector: 'login',
@@ -60,8 +61,8 @@ export class LoginCandidate implements OnInit {
       console.log("Login response: ", response);
       
       // Store Data
-      localStorage.setItem('jwtToken', response.access);
-      localStorage.setItem('refreshToken', response.refresh);
+      tokenStore.setAccess(response.access);
+      tokenStore.setRefresh(response.refresh);
       localStorage.setItem('user_id', response.user_id); 
       localStorage.setItem('userType', response.role);
       

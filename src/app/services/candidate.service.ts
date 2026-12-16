@@ -1,13 +1,14 @@
 import { Injectable } from '@angular/core';
 import { HttpClient, HttpHeaders } from '@angular/common/http';
-import { Observable, Subscription, throwError, timer } from 'rxjs';
+import { Observable, Subscription, firstValueFrom, throwError, timer } from 'rxjs';
 import { environment } from '../../environments/environment';
 import { Router } from '@angular/router';
-import { tap, catchError } from 'rxjs/operators';
+import { tap, catchError, timeout } from 'rxjs/operators';
 import { SocialAuthService } from '@abacritt/angularx-social-login';
 import { jwtDecode } from 'jwt-decode';
 import { clearAllAuthData, endServerSession, isAuthenticated } from '../utils/auth-utils';
 import { AuthBroadcastService } from './auth-broadcast.service';
+import { tokenStore } from '../utils/token-store';
 
 @Injectable({
   providedIn: 'root'
@@ -33,9 +34,9 @@ export class AuthService {
   private initBroadcastListeners(): void {
     this.authBroadcastService.messages$.subscribe(msg => {
       if (msg.type === 'TOKEN_REFRESHED' || msg.type === 'LOGIN_SUCCESS') {
-        localStorage.setItem('jwtToken', msg.accessToken);
+        tokenStore.setAccess(msg.accessToken);
         if (msg.refreshToken) {
-          localStorage.setItem('refreshToken', msg.refreshToken);
+          tokenStore.setRefresh(msg.refreshToken);
         }
         this.startSilentRefreshTimer(msg.accessToken, false);
       } else if (msg.type === 'LOGOUT') {
@@ -275,14 +276,14 @@ async logout(): Promise<void> {
    * @returns The JWT token string or null if not found.
    */
   getJWTToken(): string | null {
-    return localStorage.getItem('jwtToken');
+    return tokenStore.getAccess();
   }
 
   /**
    * Retrieves the stored refresh token as a fallback for cross-origin environments.
    */
   getRefreshToken(): string | null {
-    return localStorage.getItem('refreshToken');
+    return tokenStore.getRefresh();
   }
 
   /**
@@ -292,9 +293,9 @@ async logout(): Promise<void> {
    * @param shouldBroadcast Whether to synchronize this token across browser tabs.
    */
   saveTokens(access: string, refresh?: string, shouldBroadcast: boolean = true): void {
-    localStorage.setItem('jwtToken', access);
+    tokenStore.setAccess(access);
     if (refresh && refresh.trim()) {
-      localStorage.setItem('refreshToken', refresh);
+      tokenStore.setRefresh(refresh);
     }
     this.startSilentRefreshTimer(access, shouldBroadcast);
     if (shouldBroadcast) {
@@ -369,6 +370,28 @@ async logout(): Promise<void> {
       body,
       { withCredentials: true }
     );
+  }
+
+  /**
+   * The access token is kept in memory only, so a page load starts without one. If this browser was
+   * signed in before, ask the server for a new token (HttpOnly cookie or stored refresh token).
+   * Run once before the first page is shown; it never throws.
+   */
+  async restoreSession(): Promise<void> {
+    if (typeof localStorage === 'undefined' || this.getJWTToken()) return;
+    const wasSignedIn = !!localStorage.getItem('userType') || !!this.getRefreshToken();
+    if (!wasSignedIn) return;
+    try {
+      const res = await firstValueFrom(this.refreshToken().pipe(timeout(8000))); // never hold the page up
+      if (res && res.access) {
+        this.saveTokens(res.access, res.refresh || '');
+      }
+    } catch (err: any) {
+      // 401/400: the session is over. Other errors (offline, 5xx): keep the hints and try again later.
+      if (err?.status === 401 || err?.status === 400) {
+        this.clearTokens(false);
+      }
+    }
   }
 
   /**

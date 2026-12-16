@@ -3,6 +3,7 @@ import { Injectable } from '@angular/core';
 import { HttpClient, HttpHeaders, HttpParams } from '@angular/common/http';
 import { BehaviorSubject, Observable } from 'rxjs';
 import { environment } from '../../environments/environment';
+import { tokenStore } from '../utils/token-store';
 
 @Injectable({
   providedIn: 'root'
@@ -37,7 +38,7 @@ export class RecruiterPreferenceService {
     // Based on your other files, 'auth_token' is the correct key for both user types.
     // The previous error likely occurred if the user was simply not logged in.
     // This code remains correct, but is the #1 place to check for 401 errors.
-    const token = localStorage.getItem('jwtToken');
+    const token = tokenStore.getAccess();
     // ====================================================================
     // ====================================================================
 

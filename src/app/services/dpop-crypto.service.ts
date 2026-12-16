@@ -171,7 +171,7 @@ export class DPoPCryptoService {
    * Returns null if crypto APIs are unavailable — the interceptor must treat null as
    * "omit DPoP header entirely" (not empty string).
    */
-  public async generateDPoPProof(method: string, url: string): Promise<string | null> {
+  public async generateDPoPProof(method: string, url: string, accessToken?: string | null): Promise<string | null> {
     if (typeof window === 'undefined' || !window.crypto || !window.crypto.subtle) {
       return null;
     }
@@ -210,12 +210,18 @@ export class DPoPCryptoService {
         jwk: this.publicJwk
       };
 
-      const payload = {
+      const payload: Record<string, string | number> = {
         jti: window.crypto.randomUUID ? window.crypto.randomUUID() : Math.random().toString(36).substring(2),
         htm: method.toUpperCase(),
         htu: normalizedHtu,
         iat: Math.floor(Date.now() / 1000)
       };
+
+      // RFC 9449 "ath": ties the proof to this very access token, so it cannot be reused with another
+      if (accessToken) {
+        const digest = await window.crypto.subtle.digest('SHA-256', new TextEncoder().encode(accessToken));
+        payload['ath'] = base64UrlEncode(digest);
+      }
 
       const headerB64 = stringToBase64Url(JSON.stringify(header));
       const payloadB64 = stringToBase64Url(JSON.stringify(payload));

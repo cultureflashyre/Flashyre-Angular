@@ -1,5 +1,6 @@
 import { Component, OnInit, Input, ContentChild, TemplateRef, ViewChild } from '@angular/core';
 import { FormBuilder, FormGroup, Validators, AbstractControl, ValidationErrors, ValidatorFn, AsyncValidatorFn, FormsModule, ReactiveFormsModule } from '@angular/forms';
+import { strictEmailValidator, INDIAN_MOBILE, MAX_NAME_LENGTH } from '../../utils/signup-validators';
 import { HttpClient } from '@angular/common/http';
 import { Observable, of } from 'rxjs';
 import { map, catchError } from 'rxjs/operators';
@@ -17,6 +18,7 @@ import { GoogleSigninButtonModule } from '@abacritt/angularx-social-login';
 import { AlertMessageComponent } from '../alert-message/alert-message.component';
 import { CaptchaComponent } from '../captcha/captcha.component';
 import { ConsentBoxesComponent, consentControls } from '../consent-boxes/consent-boxes.component';
+import { tokenStore } from '../../utils/token-store';
 
 @Component({
     selector: 'signup-candidate1',
@@ -100,15 +102,15 @@ export class SignupCandidate1 implements OnInit {
         first_name: ['', [Validators.required, 
           Validators.pattern(/^[a-zA-Z ]+$/), 
           Validators.minLength(3),
-          Validators.maxLength(10),
+          Validators.maxLength(MAX_NAME_LENGTH),
         ]],
         last_name: ['', [Validators.required, 
           Validators.pattern(/^[a-zA-Z ]+$/), 
           Validators.minLength(3),
-          Validators.maxLength(10),
+          Validators.maxLength(MAX_NAME_LENGTH),
       ]],
-        phone_number: ['', [Validators.required, Validators.pattern(/^\d{10}$/)], [this.phoneExistsValidator()]],
-        email: ['', [Validators.required, Validators.email], [this.emailExistsValidator()]],
+        phone_number: ['', [Validators.required, Validators.pattern(INDIAN_MOBILE)], [this.phoneExistsValidator()]],
+        email: ['', [Validators.required, strictEmailValidator], [this.emailExistsValidator()]],
         password: ['', [Validators.required, 
           this.passwordComplexityValidator(), 
           Validators.minLength(8),
@@ -125,7 +127,7 @@ export class SignupCandidate1 implements OnInit {
     // Initialize the new, independent form for the popup
     this.phonePopupForm = this.fb.group({
       popup_phone_number: ['',
-        [Validators.required, Validators.pattern(/^\d{10}$/)],
+        [Validators.required, Validators.pattern(INDIAN_MOBILE)],
         [this.phoneExistsValidator()] // Also validate if the phone exists here
       ],
       ...consentControls()
@@ -354,8 +356,8 @@ export class SignupCandidate1 implements OnInit {
     this.errorMessage = '';
     this.successMessage = response.message || 'Successfully Signed up';
 
-    localStorage.setItem('jwtToken', response.access);
-    localStorage.setItem('refreshToken', response.refresh);
+    tokenStore.setAccess(response.access);
+    tokenStore.setRefresh(response.refresh);
     localStorage.setItem('user_id', response.user_id);
     localStorage.setItem('userType', response.role);
 
@@ -449,8 +451,8 @@ export class SignupCandidate1 implements OnInit {
           this.successMessage = response.message || 'Successfully Signed up';
           
           // Store JWT token in local storage or session storage
-          localStorage.setItem('jwtToken', response.access); // Store the access token
-          localStorage.setItem('refreshToken', response.refresh);
+          tokenStore.setAccess(response.access); // Store the access token
+          tokenStore.setRefresh(response.refresh);
           localStorage.setItem('user_id', response.user_id); // Store the user_id
           localStorage.setItem('userType', response.role);
 

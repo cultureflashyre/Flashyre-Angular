@@ -3,6 +3,7 @@ import { HttpClient } from '@angular/common/http';
 import { environment } from '../../../../environments/environment';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { tokenStore } from '../../../utils/token-store';
 
 const RUNNER = 'http://127.0.0.1:4777';
 
@@ -222,7 +223,7 @@ export class QaRunnerPanelComponent implements OnInit, OnDestroy {
   /** Your own login, so the run can create temporary QA accounts on the server you are on (only when the target is that server). */
   private session(): { token?: string; apiUrl?: string } {
     if (this.target !== this.serverEnvValue) { return {}; }
-    try { const token = localStorage.getItem('jwtToken'); return token ? { token, apiUrl: environment.apiUrl } : {}; }
+    try { const token = tokenStore.getAccess(); return token ? { token, apiUrl: environment.apiUrl } : {}; }
     catch { return {}; }
   }
 

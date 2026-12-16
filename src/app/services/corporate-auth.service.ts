@@ -9,6 +9,7 @@ import { SocialAuthService } from '@abacritt/angularx-social-login';
 import { jwtDecode } from 'jwt-decode';
 import { clearAllAuthData, endServerSession, isAuthenticated } from '../utils/auth-utils';
 import { AuthBroadcastService } from './auth-broadcast.service';
+import { tokenStore } from '../utils/token-store';
 
 interface CorporateSignupData {
   first_name: string;
@@ -50,9 +51,9 @@ export class CorporateAuthService {
   private initBroadcastListeners(): void {
     this.authBroadcastService.messages$.subscribe(msg => {
       if (msg.type === 'TOKEN_REFRESHED' || msg.type === 'LOGIN_SUCCESS') {
-        localStorage.setItem('jwtToken', msg.accessToken);
+        tokenStore.setAccess(msg.accessToken);
         if (msg.refreshToken) {
-          localStorage.setItem('refreshToken', msg.refreshToken);
+          tokenStore.setRefresh(msg.refreshToken);
         }
         this.startSilentRefreshTimer(msg.accessToken, false);
       } else if (msg.type === 'LOGOUT') {
@@ -114,9 +115,9 @@ export class CorporateAuthService {
    * Saves access token (and refresh token fallback) to localStorage and schedules proactive refresh.
    */
   saveTokens(access: string, refresh?: string, shouldBroadcast: boolean = true): void {
-    localStorage.setItem('jwtToken', access);
+    tokenStore.setAccess(access);
     if (refresh && refresh.trim()) {
-      localStorage.setItem('refreshToken', refresh);
+      tokenStore.setRefresh(refresh);
     }
     this.startSilentRefreshTimer(access, shouldBroadcast);
     if (shouldBroadcast) {
@@ -125,14 +126,14 @@ export class CorporateAuthService {
   }
 
   getJWTToken(): string | null {
-    return localStorage.getItem('jwtToken');
+    return tokenStore.getAccess();
   }
 
   /**
    * Retrieves the stored refresh token as a fallback for cross-origin environments.
    */
   getRefreshToken(): string | null {
-    return localStorage.getItem('refreshToken');
+    return tokenStore.getRefresh();
   }
 
   /**

@@ -4,7 +4,8 @@ import { bootstrapApplication } from '@angular/platform-browser';
 import { provideRouter } from '@angular/router';
 import { provideHttpClient, withInterceptors, withXsrfConfiguration } from '@angular/common/http';
 import { provideAnimations } from '@angular/platform-browser/animations';
-import { importProvidersFrom, ErrorHandler } from '@angular/core'; // Import this
+import { importProvidersFrom, ErrorHandler, APP_INITIALIZER, inject } from '@angular/core'; // Import this
+import { AuthService } from './app/services/candidate.service';
 import { MatSnackBarModule } from '@angular/material/snack-bar'; // Import this
 import { GlobalErrorHandler } from './app/services/telemetry.service';
 
@@ -34,6 +35,16 @@ bootstrapApplication(AppComponent, {
         headerName: 'X-CSRFToken',
       })
     ),
+
+    // 4. The access token is held in memory only: get a new one before the first page, if signed in
+    {
+      provide: APP_INITIALIZER,
+      multi: true,
+      useFactory: () => {
+        const auth = inject(AuthService);
+        return () => auth.restoreSession();
+      },
+    },
 
     importProvidersFrom(MatSnackBarModule),
 

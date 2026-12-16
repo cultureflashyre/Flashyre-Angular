@@ -1,20 +1,21 @@
 import { endServerSession } from './auth-utils';
+import { tokenStore } from './token-store';
 
 describe('endServerSession', () => {
   let sent: jasmine.Spy;
   beforeEach(() => {
-    localStorage.removeItem('jwtToken');
-    localStorage.removeItem('refreshToken');
+    tokenStore.setAccess(null);
+    tokenStore.setRefresh(null);
     sent = spyOn(window, 'fetch').and.resolveTo(new Response(null, { status: 204 }));
   });
   afterEach(() => {
-    localStorage.removeItem('jwtToken');
-    localStorage.removeItem('refreshToken');
+    tokenStore.setAccess(null);
+    tokenStore.setRefresh(null);
   });
 
   it('tells the server to end this sign-in, with both tokens', () => {
-    localStorage.setItem('jwtToken', 'access-1');
-    localStorage.setItem('refreshToken', 'refresh-1');
+    tokenStore.setAccess('access-1');
+    tokenStore.setRefresh('refresh-1');
     endServerSession();
     const [url, options] = sent.calls.mostRecent().args;
     expect(url).toContain('api/auth/logout/');
@@ -30,7 +31,7 @@ describe('endServerSession', () => {
   });
 
   it('never stops a sign-out when the server cannot be reached', async () => {
-    localStorage.setItem('jwtToken', 'access-1');
+    tokenStore.setAccess('access-1');
     sent.and.rejectWith(new Error('offline'));
     expect(() => endServerSession()).not.toThrow();
   });

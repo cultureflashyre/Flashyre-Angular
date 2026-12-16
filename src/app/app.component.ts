@@ -7,6 +7,7 @@ import { ToastNotificationComponent } from './components/toast-notification/toas
 import { GlobalNotificationBarComponent } from './components/global-notification-bar/global-notification-bar.component';
 import { ApprovalNotificationService } from './services/approval-notification.service';
 import { Subscription, filter } from 'rxjs';
+import { tokenStore } from './utils/token-store';
 
 @Component({
   selector: 'app-root',
@@ -32,7 +33,7 @@ export class AppComponent implements OnInit, OnDestroy {
 
   ngOnInit(): void {
     // Check if token exists before initializing global listeners on startup
-    const token = typeof localStorage !== 'undefined' ? localStorage.getItem('jwtToken') : null;
+    const token = typeof localStorage !== 'undefined' ? tokenStore.getAccess() : null;
     // the router has not navigated yet here, so read the address itself
     const currentUrl = this.location.path();
     const isPublicRoute = this.isPublicUrl(currentUrl);
@@ -49,7 +50,7 @@ export class AppComponent implements OnInit, OnDestroy {
     this.routerSub = this.router.events
       .pipe(filter((event): event is NavigationEnd => event instanceof NavigationEnd))
       .subscribe((event: NavigationEnd) => {
-        const hasToken = typeof localStorage !== 'undefined' ? !!localStorage.getItem('jwtToken') : false;
+        const hasToken = typeof localStorage !== 'undefined' ? !!tokenStore.getAccess() : false;
         const targetUrl = event.urlAfterRedirects || event.url;
         const isAuthOrPublicPage = this.isPublicUrl(targetUrl);
 

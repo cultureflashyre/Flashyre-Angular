@@ -1,5 +1,6 @@
 import { Component, OnInit, Input, ContentChild, TemplateRef } from '@angular/core';
 import { FormBuilder, FormGroup, Validators, AbstractControl, ValidationErrors, ValidatorFn, AsyncValidatorFn, FormsModule, ReactiveFormsModule } from '@angular/forms';
+import { strictEmailValidator, INDIAN_MOBILE, MAX_NAME_LENGTH } from '../../utils/signup-validators';
 import { HttpClient } from '@angular/common/http';
 import { Observable, of } from 'rxjs';
 import { map, catchError } from 'rxjs/operators';
@@ -10,6 +11,7 @@ import { UserProfileService } from '../../services/user-profile.service';
 import { AdminAuthService } from '../../services/admin-auth.service'; // Using the dedicated service
 import { ThumbnailService } from '../../services/thumbnail.service';
 import { NgClass } from '@angular/common'; // Import your thumbnail service
+import { tokenStore } from '../../utils/token-store';
 
 @Component({
     selector: 'signup-admin1',
@@ -67,16 +69,16 @@ export class Signupadmin implements OnInit {
           Validators.required, 
           Validators.pattern(/^[a-zA-Z ]+$/), 
           Validators.minLength(3),
-          Validators.maxLength(10),
+          Validators.maxLength(MAX_NAME_LENGTH),
         ]],
         last_name: ['', [
           Validators.required, 
           Validators.pattern(/^[a-zA-Z ]+$/), 
           Validators.minLength(3),
-          Validators.maxLength(10),
+          Validators.maxLength(MAX_NAME_LENGTH),
         ]],
-        phone_number: ['', [Validators.required, Validators.pattern(/^\d{10}$/)], [this.phoneExistsValidator()]],
-        email: ['', [Validators.required, Validators.email], [this.emailExistsValidator()]],
+        phone_number: ['', [Validators.required, Validators.pattern(INDIAN_MOBILE)], [this.phoneExistsValidator()]],
+        email: ['', [Validators.required, strictEmailValidator], [this.emailExistsValidator()]],
         password: ['', [
           Validators.required, 
           this.passwordComplexityValidator(), 
@@ -167,8 +169,8 @@ export class Signupadmin implements OnInit {
           this.errorMessage = '';
           this.successMessage = response.message || 'Successfully Signed up';
           
-          localStorage.setItem('jwtToken', response.access);
-          localStorage.setItem('refreshToken', response.refresh);
+          tokenStore.setAccess(response.access);
+          tokenStore.setRefresh(response.refresh);
           localStorage.setItem('user_id', response.user_id);
           localStorage.setItem('userType', response.role);
 

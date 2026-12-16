@@ -14,6 +14,7 @@ import {
   DocumentData
 } from 'firebase/firestore';
 import { RecruiterWorkflowBulkImportService } from './recruiter-workflow-bulk-import.service';
+import { tokenStore } from '../utils/token-store';
 
 export interface ToastMessage {
   id: string;
@@ -608,7 +609,7 @@ export class ApprovalNotificationService implements OnDestroy {
    * Safe to call repeatedly (idempotent).
    */
   public initGlobalListeners(): void {
-    const token = typeof localStorage !== 'undefined' ? localStorage.getItem('jwtToken') : null;
+    const token = typeof localStorage !== 'undefined' ? tokenStore.getAccess() : null;
     if (!token) {
       this.stopListening();
       return;
@@ -649,7 +650,7 @@ export class ApprovalNotificationService implements OnDestroy {
 
     // Run fallback polling every 60s (not 15s) when Firestore is inactive or errored
     this.heartbeatSub = timer(this.FALLBACK_POLL_INTERVAL_MS, this.FALLBACK_POLL_INTERVAL_MS).subscribe(() => {
-      const token = typeof localStorage !== 'undefined' ? localStorage.getItem('jwtToken') : null;
+      const token = typeof localStorage !== 'undefined' ? tokenStore.getAccess() : null;
       if (!token) {
         this.stopListening();
         return;
@@ -683,7 +684,7 @@ export class ApprovalNotificationService implements OnDestroy {
     if (typeof document !== 'undefined' && !this.visibilityListener) {
       this.visibilityListener = () => {
         if (document.visibilityState === 'visible') {
-          const token = typeof localStorage !== 'undefined' ? localStorage.getItem('jwtToken') : null;
+          const token = typeof localStorage !== 'undefined' ? tokenStore.getAccess() : null;
           if (!token) {
             this.stopListening();
             return;

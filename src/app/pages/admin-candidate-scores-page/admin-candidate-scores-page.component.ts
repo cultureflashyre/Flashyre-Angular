@@ -17,6 +17,7 @@ import { RouterModule } from '@angular/router';
 import { provideHttpClient, withInterceptorsFromDi } from '@angular/common/http';
 import { NavbarForAdminView } from 'src/app/components/navbar-for-admin-view/navbar-for-admin-view.component';
 import { environment } from '../../../environments/environment'; // Ensure environment is imported
+import { tokenStore } from '../../utils/token-store';
 
 
 @Component({
@@ -70,7 +71,7 @@ export class AdminCandidateScoresPageComponent implements OnInit {
   private loadCandidates(): void {
     this.loading = true; // Set loading state
     this.error = null; // Reset error
-    const token = localStorage.getItem('jwtToken'); // Replace 'auth_token' with the actual key
+    const token = tokenStore.getAccess(); // Replace 'auth_token' with the actual key
     if (!token) {
       this.error = 'Authentication token not found.';
       this.loading = false;
@@ -165,7 +166,7 @@ onSelectAllChange(isSelected: boolean): void {
     const downloadUrl = `${environment.apiUrl}api/admin/job-post/download-cv/${candidate.candidate_id}/`;
     
     // Get the token
-    const token = localStorage.getItem('jwtToken');
+    const token = tokenStore.getAccess();
     const headers = new HttpHeaders().set('Authorization', `Bearer ${token}`);
 
     this.loading = true; // Optional: show loading indicator

@@ -1,5 +1,6 @@
 import { Component, OnInit, Input, ContentChild, TemplateRef, ViewChild } from '@angular/core';
 import { FormBuilder, FormGroup, Validators, AbstractControl, ValidationErrors, ValidatorFn, AsyncValidatorFn, FormsModule, ReactiveFormsModule } from '@angular/forms';
+import { strictEmailValidator, INDIAN_MOBILE, MAX_NAME_LENGTH } from '../../utils/signup-validators';
 import { HttpClient } from '@angular/common/http';
 import { Observable, of } from 'rxjs';
 import { map, catchError } from 'rxjs/operators';
@@ -12,6 +13,7 @@ import { ThumbnailService } from '../../services/thumbnail.service';
 import { NgClass, NgTemplateOutlet } from '@angular/common';  // Import ThumbnailService
 import { CaptchaComponent } from '../captcha/captcha.component';
 import { ConsentBoxesComponent, consentControls } from '../consent-boxes/consent-boxes.component';
+import { tokenStore } from '../../utils/token-store';
 
 
 @Component({
@@ -76,17 +78,17 @@ export class SignupCorporate1 implements OnInit {
         first_name: ['', [Validators.required, 
           Validators.pattern(/^[a-zA-Z ]+$/), 
           Validators.minLength(3),
-          Validators.maxLength(10),
+          Validators.maxLength(MAX_NAME_LENGTH),
         ]],
         last_name: ['', [Validators.required, 
           Validators.pattern(/^[a-zA-Z ]+$/), 
           Validators.minLength(3),
-          Validators.maxLength(10),
+          Validators.maxLength(MAX_NAME_LENGTH),
       ]],
         company_name: [''], // the field is on the page; the server does not use it yet
         ...consentControls(),
-        phone_number: ['', [Validators.required, Validators.pattern(/^\d{10}$/)], [this.phoneExistsValidator()]],
-        email: ['', [Validators.required, Validators.email], [this.emailExistsValidator()]],
+        phone_number: ['', [Validators.required, Validators.pattern(INDIAN_MOBILE)], [this.phoneExistsValidator()]],
+        email: ['', [Validators.required, strictEmailValidator], [this.emailExistsValidator()]],
         password: ['', [Validators.required, 
           this.passwordComplexityValidator(), 
           Validators.minLength(8),
@@ -200,8 +202,8 @@ export class SignupCorporate1 implements OnInit {
           this.errorMessage = '';
           
           // Store JWT tokens in localStorage just like candidate signup
-          localStorage.setItem('jwtToken', response.access);
-          localStorage.setItem('refreshToken', response.refresh);
+          tokenStore.setAccess(response.access);
+          tokenStore.setRefresh(response.refresh);
           localStorage.setItem('user_id', response.user_id); // Store the user_id
           localStorage.setItem('userType', response.role);
           

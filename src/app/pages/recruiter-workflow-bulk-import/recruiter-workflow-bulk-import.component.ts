@@ -37,6 +37,7 @@ import { Subscription } from 'rxjs';
 import { finalize } from 'rxjs/operators';
 
 import { NotificationBellComponent } from '../../components/notification-bell/notification-bell.component';
+import { tokenStore } from '../../utils/token-store';
 
 @Component({
   standalone: true,
@@ -320,7 +321,7 @@ export class RecruiterWorkflowBulkImportComponent implements OnInit, OnDestroy {
 
     // Fallback: Check decoded JWT token if fields missing in localStorage
     if (!this.currentUserId || !this.currentUserType) {
-      const token = localStorage.getItem('jwtToken') || localStorage.getItem('token') || localStorage.getItem('auth_token');
+      const token = tokenStore.getAccess() || localStorage.getItem('token') || localStorage.getItem('auth_token');
       if (token) {
         try {
           const parts = token.split('.');

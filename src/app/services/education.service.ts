@@ -5,6 +5,7 @@ import { catchError, finalize, retry, tap } from 'rxjs/operators';
 import { NgxSpinnerService } from 'ngx-spinner';
 import { environment } from '../../environments/environment';
 import { UserProfileService } from './user-profile.service';
+import { tokenStore } from '../utils/token-store';
 
 @Injectable({
   providedIn: 'root'
@@ -20,7 +21,7 @@ export class EducationService {
   ) {}
 
   private getAuthHeaders(): HttpHeaders {
-    const token = localStorage.getItem('jwtToken');
+    const token = tokenStore.getAccess();
     return new HttpHeaders({
       'Authorization': `Bearer ${token || ''}`
     });
@@ -63,7 +64,7 @@ export class EducationService {
 
   getReferenceData(): Observable<any> {
     this.spinner.show();
-    const token = localStorage.getItem('jwtToken');
+    const token = tokenStore.getAccess();
     if (!token) {
       this.spinner.hide();
       return throwError(() => new Error('Authentication required. Please log in.'));

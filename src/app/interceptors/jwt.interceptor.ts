@@ -78,7 +78,9 @@ export const jwtInterceptor: HttpInterceptorFn = (req, next) => {
   const authService = req.url.includes('/corporate/') ? corporateAuthService : candidateAuthService;
   const token = authService.getJWTToken();
 
-  return from(dpopCryptoService.generateDPoPProof(req.method, req.url)).pipe(
+  // A proof for a signed-in call names the access token it goes with (ath); sign-in calls have none.
+  const proofToken = token && !isAuthRequest ? token : null;
+  return from(dpopCryptoService.generateDPoPProof(req.method, req.url, proofToken)).pipe(
     switchMap(dpopProof => {
       const headers: Record<string, string> = {
         'X-Device-ID': getDeviceId()
@@ -142,7 +144,7 @@ function retryWithFreshTokenAndDPoP(
   newToken: string,
   dpopCryptoService: DPoPCryptoService
 ): Observable<HttpEvent<any>> {
-  return from(dpopCryptoService.generateDPoPProof(request.method, request.url)).pipe(
+  return from(dpopCryptoService.generateDPoPProof(request.method, request.url, newToken)).pipe(
     switchMap(freshDPoPProof => {
       let headers = request.headers
         .set('Authorization', `Bearer ${newToken}`)

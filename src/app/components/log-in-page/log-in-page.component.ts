@@ -11,6 +11,7 @@ import { Router, RouterLink } from '@angular/router';
 import { RouterModule } from '@angular/router'
 import { CommonModule } from '@angular/common'
 import { CaptchaComponent } from '../captcha/captcha.component';
+import { tokenStore } from '../../utils/token-store';
 
 @Component({
     selector: 'log-in-page',
@@ -144,8 +145,8 @@ export class LogInPage implements OnInit, OnDestroy {
           this.errorMessage = '';
           
           // 1. STORE TOKENS AND USER ID IMMEDIATELY
-          localStorage.setItem('jwtToken', response.access);
-          localStorage.setItem('refreshToken', response.refresh);
+          tokenStore.setAccess(response.access);
+          tokenStore.setRefresh(response.refresh);
           localStorage.setItem('userType', response.role);
           
           if (response.user_id) {
@@ -201,7 +202,7 @@ export class LogInPage implements OnInit, OnDestroy {
             this.loginSubmit.emit(response);
             this.isSubmitting = false;
             this.cdr.detectChanges(); 
-          }, 2000); 
+          }, 0); // no artificial delay: redirect as soon as the login succeeds
 
         } else {
           this.isSubmitting = false;

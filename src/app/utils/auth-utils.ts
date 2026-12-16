@@ -1,6 +1,7 @@
 // src/app/utils/auth-utils.ts
 import { environment } from '../../environments/environment';
 import { jwtDecode } from 'jwt-decode';
+import { tokenStore } from './token-store';
 
 export const AUTH_STORAGE_KEYS = [
   'jwtToken',
@@ -19,6 +20,7 @@ export const AUTH_STORAGE_KEYS = [
  * Preserves hardware/client identifiers like device_id.
  */
 export function clearAllAuthData(): void {
+  tokenStore.clear();
   if (typeof localStorage === 'undefined') return;
   for (const key of AUTH_STORAGE_KEYS) {
     localStorage.removeItem(key);
@@ -30,7 +32,7 @@ export function clearAllAuthData(): void {
  */
 export function getJWTToken(): string | null {
   if (typeof localStorage === 'undefined') return null;
-  return localStorage.getItem('jwtToken');
+  return tokenStore.getAccess();
 }
 
 /**
@@ -39,7 +41,7 @@ export function getJWTToken(): string | null {
  */
 export function getRefreshToken(): string | null {
   if (typeof localStorage === 'undefined') return null;
-  return localStorage.getItem('refreshToken');
+  return tokenStore.getRefresh();
 }
 
 /**
@@ -75,8 +77,8 @@ export function isTokenExpired(token: string | null, thresholdMs: number = 0): b
  */
 export function endServerSession(): void {
   if (typeof localStorage === 'undefined') return;
-  const access = localStorage.getItem('jwtToken');
-  const refresh = localStorage.getItem('refreshToken');
+  const access = tokenStore.getAccess();
+  const refresh = tokenStore.getRefresh();
   if (!access && !refresh) return;
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (access) headers['Authorization'] = `Bearer ${access}`;

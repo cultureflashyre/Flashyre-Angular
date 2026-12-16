@@ -25,17 +25,17 @@
           (input)="sanitizePhoneNumber($event, 'popup_phone_number')"
           />
         @if (phonePopupForm.get('popup_phone_number').invalid && phonePopupForm.get('popup_phone_number').touched) {
-          <div class="auth-err error-text">
+          <div class="auth-err error-text" role="alert">
             @if (phonePopupForm.get('popup_phone_number').errors?.required) {
               <span>Phone number is required.</span>
             }
             @if (phonePopupForm.get('popup_phone_number').errors?.pattern) {
-              <span>Phone number must be exactly 10 digits.</span>
+              <span>Enter a valid 10-digit mobile number starting with 6, 7, 8 or 9.</span>
             }
           </div>
         }
         @if (phonePopupForm.get('popup_phone_number').errors?.phoneExists) {
-          <div class="auth-err error-text">Phone number already exists.</div>
+          <div class="auth-err error-text" role="alert">Phone number already exists.</div>
         }
       </div>
       <app-consent-boxes [group]="phonePopupForm"></app-consent-boxes>
@@ -118,11 +118,11 @@
               <label class="auth-lbl" for="signup-first-name-input">First name</label>
               <input type="text" id="signup-first-name-input" placeholder="Deepthi" formControlName="first_name" class="auth-inp input" autocomplete="given-name" />
               @if (signupForm.get('first_name').invalid && signupForm.get('first_name').touched) {
-                <div class="auth-err error-text">
+                <div class="auth-err error-text" role="alert">
                   @if (signupForm.get('first_name').errors?.required) { <span>First name is required.</span> }
-                  @if (signupForm.get('first_name').errors?.pattern) { <span>Only letters and spaces are allowed.</span> }
+                  @if (signupForm.get('first_name').errors?.pattern) { <span>Only letters and spaces are allowed.</span>  }
                   @if (signupForm.get('first_name').errors?.minlength) { <span>First name must be at least 3 characters long.</span> }
-                  @if (signupForm.get('first_name').errors?.maxlength) { <span>First name cannot exceed 10 characters.</span> }
+                  @if (signupForm.get('first_name').errors?.maxlength) { <span>First name cannot exceed 50 characters.</span> }
                 </div>
               }
             </div>
@@ -132,11 +132,11 @@
               <label class="auth-lbl" for="signup-last-name-input">Last name</label>
               <input type="text" id="signup-last-name-input" placeholder="Raikar" formControlName="last_name" class="auth-inp input" autocomplete="family-name" />
               @if (signupForm.get('last_name').invalid && signupForm.get('last_name').touched) {
-                <div class="auth-err error-text">
+                <div class="auth-err error-text" role="alert">
                   @if (signupForm.get('last_name').errors?.required) { <span>Last name is required.</span> }
-                  @if (signupForm.get('last_name').errors?.pattern) { <span>Only letters and spaces are allowed.</span> }
+                  @if (signupForm.get('last_name').errors?.pattern) { <span>Only letters and spaces are allowed.</span>  }
                   @if (signupForm.get('last_name').errors?.minlength) { <span>Last name must be at least 3 characters long.</span> }
-                  @if (signupForm.get('last_name').errors?.maxlength) { <span>Last name cannot exceed 10 characters.</span> }
+                  @if (signupForm.get('last_name').errors?.maxlength) { <span>Last name cannot exceed 50 characters.</span> }
                 </div>
               }
             </div>
@@ -148,13 +148,13 @@
             <label class="auth-lbl" for="signup-email-input">Email address</label>
             <input type="email" id="signup-email-input" placeholder="you@example.com" formControlName="email" class="auth-inp input" autocomplete="email" />
             @if (signupForm.get('email').invalid && signupForm.get('email').touched) {
-              <div class="auth-err error-text">
+              <div class="auth-err error-text" role="alert">
                 @if (signupForm.get('email').errors?.required) { <span>Email is required.</span> }
                 @if (signupForm.get('email').errors?.email) { <span>Please enter a valid email.</span> }
               </div>
             }
             @if (signupForm.get('email').errors?.emailExists) {
-              <div class="auth-err error-text">Email already exists.</div>
+              <div class="auth-err error-text" role="alert">Email already exists.</div>
             }
           </div>
 
@@ -173,13 +173,13 @@
               (input)="sanitizePhoneNumber($event, 'phone_number')"
               />
             @if (signupForm.get('phone_number').invalid && signupForm.get('phone_number').touched) {
-              <div class="auth-err error-text">
+              <div class="auth-err error-text" role="alert">
                 @if (signupForm.get('phone_number').errors?.required) { <span>Phone number is required.</span> }
-                @if (signupForm.get('phone_number').errors?.pattern) { <span>Phone number must be exactly 10 digits.</span> }
+                @if (signupForm.get('phone_number').errors?.pattern) { <span>Enter a valid 10-digit mobile number starting with 6, 7, 8 or 9.</span> }
               </div>
             }
             @if (signupForm.get('phone_number').errors?.phoneExists) {
-              <div class="auth-err error-text">Phone number already exists.</div>
+              <div class="auth-err error-text" role="alert">Phone number already exists.</div>
             }
           </div>
 
@@ -210,7 +210,7 @@
               </div>
             }
             @if (signupForm.get('password').invalid && signupForm.get('password').dirty) {
-              <div class="auth-err error-text">
+              <div class="auth-err error-text" role="alert">
                 @if (signupForm.get('password').errors?.required) { <span>Password is required.</span> }
                 @if (signupForm.get('password').errors?.minlength) { <span>Password must be at least 8 characters.</span> }
                 @if (signupForm.get('password').errors?.maxlength) { <span>Password cannot exceed 15 characters.</span> }
@@ -241,7 +241,7 @@
               </button>
             </div>
             @if (signupForm.hasError('mismatch') && signupForm.get('confirm_password').dirty) {
-              <div class="auth-err error-text">Passwords do not match.</div>
+              <div class="auth-err error-text" role="alert">Passwords do not match.</div>
             }
           </div>
 

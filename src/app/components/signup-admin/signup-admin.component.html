@@ -21,13 +21,13 @@
                   <span>First name is required.</span>
                 }
                 @if (signupForm.get('first_name').errors?.pattern) {
-                  <span>Only letters and spaces are allowed.</span>
+                  <span>Only letters and spaces are allowed.</span> 
                 }
                 @if (signupForm.get('first_name').errors?.minlength) {
                   <span>First name must be at least 3 characters long.</span>
                 }
                 @if (signupForm.get('first_name').errors?.maxlength) {
-                  <span>First name cannot exceed 10 characters.</span>
+                  <span>First name cannot exceed 50 characters.</span>
                 }
               </div>
             }
@@ -49,13 +49,13 @@
                     <span>Last name is required.</span>
                   }
                   @if (signupForm.get('last_name').errors?.pattern) {
-                    <span>Only letters and spaces are allowed.</span>
+                    <span>Only letters and spaces are allowed.</span> 
                   }
                   @if (signupForm.get('last_name').errors?.minlength) {
                     <span>Last name must be at least 3 characters long.</span>
                   }
                   @if (signupForm.get('last_name').errors?.maxlength) {
-                    <span>Last name cannot exceed 10 characters.</span>
+                    <span>Last name cannot exceed 50 characters.</span>
                   }
                 </div>
               }
@@ -79,7 +79,7 @@
                       <span>Phone number is required.</span>
                     }
                     @if (signupForm.get('phone_number').errors?.pattern) {
-                      <span>Phone number must be exactly 10 digits.</span>
+                      <span>Enter a valid 10-digit mobile number starting with 6, 7, 8 or 9.</span>
                     }
                   </div>
                 }
