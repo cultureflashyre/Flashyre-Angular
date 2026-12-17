@@ -1,14 +1,22 @@
 <div class="apply-page-wrapper">
-  <!-- Top Navigation Header (Company Logo in Top-Left Corner) -->
-  <header class="public-apply-header">
-    <div class="header-brand">
+  <!-- Left panel: logo + form context -->
+  <aside class="apply-aside">
+    <header class="public-apply-header">
       <a routerLink="/" class="brand-link" title="Flashyre Home">
         <img id="flashyre-logo" src="/assets/main-logo/logo%20-%20flashyre(1500px)-200h.png" alt="Flashyre Logo" class="brand-logo" />
       </a>
-    </div>
-  </header>
+    </header>
 
-  <!-- Gradient background blobs (contained to avoid secondary scrollbar) -->
+    <div class="aside-copy">
+      <p class="aside-company" *ngIf="formDetails?.company_name">{{ formDetails?.company_name }}</p>
+      <h1>{{ formDetails?.title || 'Submit your application' }}</h1>
+      <p class="aside-lead">Share your details and resume below. Your information is shared only with the hiring team and handled in line with our Privacy Policy.</p>
+    </div>
+
+    <p class="aside-note">Takes about 3 minutes</p>
+  </aside>
+
+  <!-- Decorative layer (kept for structure; hidden in this layout) -->
   <div class="bg-blobs-layer" aria-hidden="true">
     <div class="bg-blob bg-blob-1"></div>
     <div class="bg-blob bg-blob-2"></div>
@@ -35,7 +43,7 @@
       </div>
       <h2>Application Submitted!</h2>
       <p class="success-desc">
-        Thank you for applying. Reach our team by sending <strong>Hi with {{ formDetails?.title }}</strong><span *ngIf="formDetails?.created_by_phone"> to <strong>{{ formDetails?.created_by_phone }}</strong></span>.
+        Thank you for applying. Your application has been submitted to our hiring team. To reach the recruiter, send <strong>Hi with {{ formDetails?.title }}</strong><span *ngIf="formDetails?.created_by_phone"> to <strong>{{ formDetails?.created_by_phone }}</strong></span>.
       </p>
 
       <div class="recruiter-contact-card" *ngIf="formDetails?.created_by_phone">
@@ -57,18 +65,6 @@
 
     <!-- Main Application Form -->
     <div class="form-container card-panel" *ngIf="formDetails && !submitSuccess && !isLoading">
-      <!-- Branded Form Header -->
-      <div class="form-header">
-        <div class="company-logo" *ngIf="formDetails.logo_url" [style.backgroundImage]="'url(' + formDetails.logo_url + ')'"></div>
-        <div class="company-logo-placeholder" *ngIf="!formDetails.logo_url">🏢</div>
-        <div class="header-details">
-          <p class="company-subtitle">{{ formDetails.company_name || 'Flashyre Platform' }}</p>
-          <h1>{{ formDetails.title }}</h1>
-        </div>
-      </div>
-
-      <div class="form-divider"></div>
-
       <!-- Application Form -->
       <form [formGroup]="applyForm" (ngSubmit)="onSubmit()">
         
@@ -203,23 +199,20 @@
             </div>
           </ng-container>
 
-          <!-- Resume File Upload -->
-          <div class="form-group">
-            <label>Resume Upload <span class="required" *ngIf="formDetails.require_resume">*</span></label>
+          <!-- Resume File Upload (compact row) -->
+          <div class="form-group form-group-wide">
+            <label for="resume">Resume <span class="required" *ngIf="formDetails.require_resume">*</span></label>
             <div class="upload-dropzone" [class.has-file]="selectedFile" [class.has-error]="fileError">
               <input type="file" id="resume" (change)="onFileSelected($event)" accept=".pdf,.docx,.doc">
               <div class="dropzone-content">
-                <span class="upload-icon">{{ selectedFile ? '📄' : '📤' }}</span>
-                <p class="upload-text" *ngIf="!selectedFile">
-                  <strong>Click to upload</strong> or drag and drop
-                </p>
-                <p class="file-info" *ngIf="selectedFile">
-                  {{ selectedFile.name }} ({{ (selectedFile.size / 1024 / 1024) | number:'1.1-2' }} MB)
-                </p>
-                <p class="upload-subtext" *ngIf="!selectedFile">PDF, DOCX, or DOC (Max 1MB)</p>
+                <svg class="upload-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11l-8.5 8.5a5 5 0 01-7-7L14 4a3.5 3.5 0 015 5l-8.5 8.5a2 2 0 01-3-3L15 7"/></svg>
+                <span class="upload-text" *ngIf="!selectedFile">Attach your resume</span>
+                <span class="upload-subtext" *ngIf="!selectedFile">PDF, DOC or DOCX, up to 1 MB</span>
+                <span class="file-info" *ngIf="selectedFile">{{ selectedFile.name }} ({{ (selectedFile.size / 1024 / 1024) | number:'1.1-2' }} MB)</span>
+                <span class="browse-btn" aria-hidden="true">{{ selectedFile ? 'Change' : 'Browse' }}</span>
               </div>
             </div>
-            
+
             <div class="validation-error" *ngIf="fileError">
               <span>{{ fileError }}</span>
             </div>
