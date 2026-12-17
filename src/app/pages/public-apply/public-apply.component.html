@@ -247,6 +247,9 @@
           </div>
         </div>
 
+        <!-- Security check (Cloudflare Turnstile) -->
+        <app-captcha action="public_form" (captchaData)="onCaptchaData($event)"></app-captcha>
+
         <!-- Submission Error Message -->
         <div class="submission-error" *ngIf="errorMessage">
           {{ errorMessage }}

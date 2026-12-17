@@ -1,9 +1,10 @@
-import { Component, ElementRef, OnInit } from '@angular/core';
+import { Component, ElementRef, OnInit, ViewChild } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormBuilder, FormGroup, Validators, ReactiveFormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterModule, RouterLink } from '@angular/router';
 import { CollectionFormService, PublicFormDetails } from '../../services/collection-form.service';
 import { apiErrorCode, apiErrorMessage } from '../../shared/api-error-message';
+import { CaptchaComponent } from '../../components/captcha/captcha.component';
 import { nameValidator, normalizeEmail, normalizeName, normalizePhone } from './field-normalizers';
 
 @Component({
@@ -11,10 +12,12 @@ import { nameValidator, normalizeEmail, normalizeName, normalizePhone } from './
   selector: 'app-public-apply',
   templateUrl: './public-apply.component.html',
   styleUrls: ['./public-apply.component.css'],
-  imports: [CommonModule, ReactiveFormsModule, RouterModule, RouterLink]
+  imports: [CommonModule, ReactiveFormsModule, RouterModule, RouterLink, CaptchaComponent]
 })
 export class PublicApplyComponent implements OnInit {
   formId = '';
+  captchaToken = '';
+  @ViewChild(CaptchaComponent) captchaComponent?: CaptchaComponent;
   formDetails: PublicFormDetails | null = null;
   applyForm!: FormGroup;
   
@@ -240,6 +243,11 @@ export class PublicApplyComponent implements OnInit {
 
     if (!this.formDetails) return;
 
+    if (!this.captchaToken) {
+      this.errorMessage = 'Please complete the security check.';
+      return;
+    }
+
     this.isSubmitting = true;
     this.errorMessage = '';
 
@@ -308,6 +316,7 @@ export class PublicApplyComponent implements OnInit {
     formData.append('_duration', timeSpent.toString());
     formData.append('_browser_token', browserToken);
     formData.append('_form_token', this.formDetails.form_token);
+    formData.append('captcha_answer', this.captchaToken);
 
     if (this.selectedFile) {
       formData.append('resume', this.selectedFile);
@@ -337,9 +346,15 @@ export class PublicApplyComponent implements OnInit {
             || 'Failed to submit application. Please refresh the page and try again.';
         }
         this.isSubmitting = false;
+        this.captchaComponent?.loadNewCaptcha(); // a Turnstile token works once
         this.refreshFormToken();
       }
     });
+  }
+
+  onCaptchaData(data: { captchaId: string; captchaAnswer: string }): void {
+    this.captchaToken = data.captchaAnswer;
+    if (this.captchaToken && this.errorMessage === 'Please complete the security check.') this.errorMessage = '';
   }
 
   /** A token can be used once, so a failed submit needs a new one. Typed values stay. */

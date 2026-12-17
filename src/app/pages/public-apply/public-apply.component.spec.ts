@@ -48,6 +48,7 @@ describe('PublicApplyComponent', () => {
 
     fixture = TestBed.createComponent(PublicApplyComponent);
     component = fixture.componentInstance;
+    component.captchaToken = 'test-token'; // the security check is done unless a test says otherwise
     fixture.detectChanges();
   });
 
@@ -100,10 +101,13 @@ describe('PublicApplyComponent', () => {
     mockFormService.submitPublicForm.and.returnValue(of({ message: 'Success' }));
     
     component.formLoadTimestamp = Date.now() - 10000; // page open long enough: no wait
+    component.onCaptchaData({ captchaId: 'turnstile', captchaAnswer: 'token-1' });
     component.onSubmit();
     tick(8000);
     
     expect(mockFormService.submitPublicForm).toHaveBeenCalled();
+    const sent = mockFormService.submitPublicForm.calls.mostRecent().args[1] as FormData;
+    expect(sent.get('captcha_answer')).toBe('token-1');
     expect(component.submitSuccess).toBeTrue();
 
     fixture.detectChanges();
@@ -165,6 +169,23 @@ describe('PublicApplyComponent', () => {
     component.selectedFile = new File([''], 'resume.pdf');
     component.fileError = '';
   }
+
+  it('does not submit until the security check is done', fakeAsync(() => {
+    component.onCaptchaData({ captchaId: '', captchaAnswer: '' });
+    component.applyForm.controls['name'].setValue('Admin User');
+    component.applyForm.controls['email'].setValue('admin@test.com');
+    component.applyForm.controls['phone_number'].setValue('1234567890');
+    component.selectedFile = new File([''], 'resume.pdf');
+    component.fileError = '';
+    component.formLoadTimestamp = Date.now() - 10000;
+
+    component.onSubmit();
+    tick(8000);
+
+    expect(mockFormService.submitPublicForm).not.toHaveBeenCalled();
+    expect(component.errorMessage).toBe('Please complete the security check.');
+    expect(component.isSubmitting).toBeFalse();
+  }));
 
   it('submit button is enabled when form is invalid', () => {
     fixture.detectChanges();
@@ -332,6 +353,7 @@ describe('PublicApplyComponent', () => {
       } as any));
       fixture = TestBed.createComponent(PublicApplyComponent);
       component = fixture.componentInstance;
+      component.captchaToken = 'test-token';
       fixture.detectChanges();
     }
 
