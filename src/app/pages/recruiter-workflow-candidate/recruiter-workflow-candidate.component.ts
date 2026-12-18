@@ -14,8 +14,7 @@ import { catchError, debounceTime, distinctUntilChanged, switchMap, tap, takeWhi
 import { RelativeDatePipe } from '../../pipe/relative-date.pipe';
 import { AlertMessageComponent } from '../../components/alert-message/alert-message.component';
 import { AdbRequirementService } from '../../services/adb-requirement.service';
-import { Loader } from '@googlemaps/js-api-loader';
-import { environment } from 'src/environments/environment';
+import { LocationAutocompleteService, PlaceSuggestion } from '../../services/location-autocomplete.service';
 import { PollingService } from '../../services/polling.service'; // Import Polling Service
 import { SuperAdminService } from '../../services/super-admin.service';
 import { AtsPipelineEventService, AtsPipelineEvent } from '../../services/ats-pipeline-event.service';
@@ -322,17 +321,12 @@ export class RecruiterWorkflowCandidate implements OnInit, OnDestroy, AfterViewI
   ctcChoices = ['Fresher', '1 LPA - 3 LPA', '4 LPA - 6 LPA', '7 LPA - 10 LPA', '11 LPA - 15 LPA', '16 LPA - 20 LPA', '21 LPA - 25 LPA', '26 LPA - 30 LPA', '30 LPA+'];
 
   // --- Google Maps ---
-  private readonly googleMapsApiKey: string = environment.googleMapsApiKey;
-  private loader: Loader;
-  private placesService: google.maps.places.AutocompleteService | undefined;
-  private sessionToken: google.maps.places.AutocompleteSessionToken | undefined;
-  private google: any;
 
   private preferredInput$ = new Subject<string>();
   private currentInput$ = new Subject<string>();
 
-  preferredSuggestions: google.maps.places.AutocompletePrediction[] = [];
-  currentSuggestions: google.maps.places.AutocompletePrediction[] = [];
+  preferredSuggestions: PlaceSuggestion[] = [];
+  currentSuggestions: PlaceSuggestion[] = [];
   showPreferredSuggestions = false;
   showCurrentSuggestions = false;
 
@@ -370,17 +364,12 @@ export class RecruiterWorkflowCandidate implements OnInit, OnDestroy, AfterViewI
     private superAdminService: SuperAdminService,
     private atsPipelineEventService: AtsPipelineEventService,
     private route: ActivatedRoute,
-    private router: Router
+    private router: Router,
+    private places: LocationAutocompleteService
   ) {
     this.title.setTitle('Recruiter-Workflow-Candidate - Flashyre');
     this.initializeForm();
     this.initializeFilterForm();
-
-    this.loader = new Loader({
-      apiKey: this.googleMapsApiKey,
-      version: 'weekly',
-      libraries: ['places']
-    });
   }
 
   ngOnInit(): void {
@@ -1258,13 +1247,9 @@ export class RecruiterWorkflowCandidate implements OnInit, OnDestroy, AfterViewI
   // GOOGLE MAPS AUTOCOMPLETE
   // =========================================================
 
-  private async initializeGooglePlaces(): Promise<void> {
-    try {
-      this.google = await this.loader.load();
-      this.placesService = new this.google.maps.places.AutocompleteService();
-    } catch (error) {
-      console.error('Fatal error: Google Maps script could not be loaded.', error);
-    }
+  private initializeGooglePlaces(): void {
+    // Loads Maps and the Places library once, shared with every other location box. Never throws.
+    void this.places.ready();
   }
 
   private setupLocationAutocomplete(): void {
@@ -1274,7 +1259,6 @@ export class RecruiterWorkflowCandidate implements OnInit, OnDestroy, AfterViewI
         distinctUntilChanged(),
         tap(() => {
           this.showPreferredSuggestions = true;
-          this.initSessionToken();
         }),
         switchMap(term => this.getPlacePredictions(term))
       ).subscribe(suggestions => {
@@ -1290,7 +1274,6 @@ export class RecruiterWorkflowCandidate implements OnInit, OnDestroy, AfterViewI
         distinctUntilChanged(),
         tap(() => {
           this.showCurrentSuggestions = true;
-          this.initSessionToken();
         }),
         switchMap(term => this.getPlacePredictions(term))
       ).subscribe(suggestions => {
@@ -1301,39 +1284,8 @@ export class RecruiterWorkflowCandidate implements OnInit, OnDestroy, AfterViewI
     );
   }
 
-  private initSessionToken(): void {
-    if (this.google && !this.sessionToken) {
-      this.sessionToken = new this.google.maps.places.AutocompleteSessionToken();
-    }
-  }
-
-  private getPlacePredictions(term: string): Observable<google.maps.places.AutocompletePrediction[]> {
-    if (!term.trim() || !this.placesService) {
-      return of([]);
-    }
-
-    if (!this.sessionToken && this.google) {
-      this.sessionToken = new this.google.maps.places.AutocompleteSessionToken();
-    }
-
-    return new Observable(observer => {
-      const request = {
-        input: term,
-        types: ['(regions)'],
-        sessionToken: this.sessionToken
-      };
-
-      this.placesService!.getPlacePredictions(request, (predictions, status) => {
-        this.ngZone.run(() => {
-          if (status === google.maps.places.PlacesServiceStatus.OK && predictions) {
-            observer.next(predictions);
-          } else {
-            observer.next([]);
-          }
-          observer.complete();
-        });
-      });
-    });
+  private getPlacePredictions(term: string): Observable<PlaceSuggestion[]> {
+    return term.trim() ? this.places.predictions(term) : of([]);
   }
 
   onPreferredLocationInput(event: Event): void {
@@ -1358,168 +1310,58 @@ export class RecruiterWorkflowCandidate implements OnInit, OnDestroy, AfterViewI
     this.currentInput$.next(term);
   }
 
-  selectPreferredLocation(prediction: google.maps.places.AutocompletePrediction, inputElement: HTMLInputElement): void {
-    if (prediction.place_id) {
-      const placesService = new google.maps.places.PlacesService(
-        document.createElement('div')
-      );
-      placesService.getDetails(
-        { placeId: prediction.place_id, fields: ['address_components', 'name', 'geometry'] },
-        (place, status) => {
-          if (status === google.maps.places.PlacesServiceStatus.OK && place?.address_components) {
-            this.ngZone.run(() => {
-              let area = '';
-              let city = '';
-              let district = '';
-              let state = '';
-
-              for (const component of place.address_components!) {
-                if (component.types.includes('sublocality') || component.types.includes('neighborhood')) {
-                  if (!area) area = component.long_name;
-                } else if (component.types.includes('locality')) {
-                  city = component.long_name;
-                } else if (component.types.includes('administrative_area_level_3') && !district) {
-                  district = component.long_name;
-                } else if (component.types.includes('administrative_area_level_2') && !district) {
-                  district = component.long_name;
-                } else if (component.types.includes('administrative_area_level_1')) {
-                  state = component.long_name;
-                }
-              }
-
-              if (!city) city = prediction.structured_formatting?.main_text || '';
-
-              const formattedLocation = [area, city, district, state].filter(Boolean).join(', ');
-              const lat = place.geometry?.location?.lat() || null;
-              const lng = place.geometry?.location?.lng() || null;
-              const locationName = formattedLocation || prediction.description;
-
-              if (!this.preferredLocationsList.some((l: any) => l.name === locationName)) {
-                this.preferredLocationsList.push({ name: locationName, lat, lng });
-                this.updateLocationControl('preferred_location', this.preferredLocationsList);
-              }
-
-              inputElement.value = '';
-              this.showPreferredSuggestions = false;
-              this.preferredSuggestions = [];
-              this.sessionToken = undefined;
-            });
-          }
-        }
-      );
-    } else {
-      if (!this.preferredLocationsList.some((l: any) => l.name === prediction.description)) {
-        this.preferredLocationsList.push({ name: prediction.description, lat: null, lng: null });
+  selectPreferredLocation(prediction: PlaceSuggestion, inputElement: HTMLInputElement): void {
+    this.places.resolve(prediction).subscribe(entry => {
+      if (!this.preferredLocationsList.some((l: any) => l.name === entry.name)) {
+        this.preferredLocationsList.push({ name: entry.name, lat: entry.lat, lng: entry.lng });
         this.updateLocationControl('preferred_location', this.preferredLocationsList);
       }
       inputElement.value = '';
       this.showPreferredSuggestions = false;
       this.preferredSuggestions = [];
-      this.sessionToken = undefined;
-    }
+    });
   }
 
-  selectCurrentLocation(prediction: google.maps.places.AutocompletePrediction, inputElement: HTMLInputElement): void {
-    if (prediction.place_id) {
-      this.selectedPlaceId = prediction.place_id;
-
-      const placesService = new google.maps.places.PlacesService(
-        document.createElement('div')
-      );
-      placesService.getDetails(
-        { placeId: prediction.place_id, fields: ['address_components', 'name', 'geometry'] },
-        (place, status) => {
-          if (status === google.maps.places.PlacesServiceStatus.OK && place?.address_components) {
-            this.ngZone.run(() => {
-              let area = '';
-              let city = '';
-              let district = '';
-              let state = '';
-
-              for (const component of place.address_components!) {
-                if (component.types.includes('sublocality') || component.types.includes('neighborhood')) {
-                  if (!area) area = component.long_name;
-                } else if (component.types.includes('locality')) {
-                  city = component.long_name;
-                } else if (component.types.includes('administrative_area_level_3') && !district) {
-                  district = component.long_name;
-                } else if (component.types.includes('administrative_area_level_2') && !district) {
-                  district = component.long_name;
-                } else if (component.types.includes('administrative_area_level_1')) {
-                  state = component.long_name;
-                }
-              }
-
-              if (!city) city = prediction.structured_formatting?.main_text || '';
-
-              this.selectedCity = city;
-              this.selectedState = state;
-
-              const formattedLocation = [area, city, district, state].filter(Boolean).join(', ');
-              const lat = place.geometry?.location?.lat() || null;
-              const lng = place.geometry?.location?.lng() || null;
-              const locationName = formattedLocation || prediction.description;
-
-              if (!this.currentLocationsList.some((l: any) => l.name === locationName)) {
-                this.currentLocationsList.push({ name: locationName, lat, lng });
-                this.updateLocationControl('current_location', this.currentLocationsList);
-              }
-
-              inputElement.value = '';
-              this.showCurrentSuggestions = false;
-              this.currentSuggestions = [];
-              this.sessionToken = undefined;
-            });
-          }
-        }
-      );
-    } else {
-      if (!this.currentLocationsList.some((l: any) => l.name === prediction.description)) {
-        this.currentLocationsList.push({ name: prediction.description, lat: null, lng: null });
+  selectCurrentLocation(prediction: PlaceSuggestion, inputElement: HTMLInputElement): void {
+    this.places.resolve(prediction).subscribe(entry => {
+      this.selectedPlaceId = entry.placeId || '';
+      this.selectedCity = entry.city || '';
+      this.selectedState = entry.state || '';
+      if (!this.currentLocationsList.some((l: any) => l.name === entry.name)) {
+        this.currentLocationsList.push({ name: entry.name, lat: entry.lat, lng: entry.lng });
         this.updateLocationControl('current_location', this.currentLocationsList);
       }
       inputElement.value = '';
       this.showCurrentSuggestions = false;
       this.currentSuggestions = [];
-      this.sessionToken = undefined;
-    }
+    });
   }
 
   addManualLocation(event: any, type: 'preferred' | 'current'): void {
-    const value = event.target.value.trim();
-    if (!value) { event.preventDefault(); return; }
-
-    // Force-resolve the manual text via Google Places Autocomplete
-    this.initSessionToken();
-    this.placesService!.getPlacePredictions(
-      { input: value, types: ['(regions)'], sessionToken: this.sessionToken },
-      (predictions: google.maps.places.AutocompletePrediction[] | null, status: google.maps.places.PlacesServiceStatus) => {
-        this.ngZone.run(() => {
-          if (status === google.maps.places.PlacesServiceStatus.OK && predictions && predictions.length > 0) {
-            // Auto-select the first (best) match
-            if (type === 'preferred') {
-              this.selectPreferredLocation(predictions[0], event.target);
-            } else {
-              this.selectCurrentLocation(predictions[0], event.target);
-            }
-          } else {
-            // Could not resolve - add as plain text with no coordinates
-            const list = type === 'preferred' ? this.preferredLocationsList : this.currentLocationsList;
-            if (!list.some((l: any) => (l.name || '').toLowerCase() === value.toLowerCase())) {
-              list.push({ name: value, lat: null, lng: null });
-              this.updateLocationControl(
-                type === 'preferred' ? 'preferred_location' : 'current_location',
-                list
-              );
-            }
-            event.target.value = '';
-            if (type === 'preferred') this.showPreferredSuggestions = false;
-            else this.showCurrentSuggestions = false;
-          }
-        });
-      }
-    );
+    const input = event.target as HTMLInputElement;
+    const value = input.value.trim();
     event.preventDefault();
+    if (!value) { return; }
+
+    // Resolve the typed text to the best Google Places match; keep it as plain text when there is none.
+    this.places.predictions(value).subscribe(predictions => {
+      if (predictions.length > 0) {
+        if (type === 'preferred') {
+          this.selectPreferredLocation(predictions[0], input);
+        } else {
+          this.selectCurrentLocation(predictions[0], input);
+        }
+        return;
+      }
+      const list = type === 'preferred' ? this.preferredLocationsList : this.currentLocationsList;
+      if (!list.some((l: any) => (l.name || '').toLowerCase() === value.toLowerCase())) {
+        list.push({ name: value, lat: null, lng: null });
+        this.updateLocationControl(type === 'preferred' ? 'preferred_location' : 'current_location', list);
+      }
+      input.value = '';
+      if (type === 'preferred') { this.showPreferredSuggestions = false; }
+      else { this.showCurrentSuggestions = false; }
+    });
   }
 
   removeLocation(type: 'preferred' | 'current', index: number): void {
@@ -2195,6 +2037,11 @@ export class RecruiterWorkflowCandidate implements OnInit, OnDestroy, AfterViewI
     if (this.selectedCity) formData.append('city', this.selectedCity);
     if (this.selectedState) formData.append('state', this.selectedState);
     if (this.selectedPlaceId) formData.append('place_id', this.selectedPlaceId);
+    const current = this.currentLocationsList.length === 1 ? this.currentLocationsList[0] : null;
+    if (current && current.lat != null && current.lng != null) {
+      formData.append('current_latitude', String(current.lat));
+      formData.append('current_longitude', String(current.lng));
+    }
 
     if (this.stagingId) {
       formData.append('staging_id', this.stagingId.toString());

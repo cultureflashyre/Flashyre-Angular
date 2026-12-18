@@ -2,31 +2,36 @@ import { ComponentFixture, TestBed, discardPeriodicTasks, fakeAsync, tick } from
 import { LocationInputComponent } from './location-input.component';
 import { LocationAutocompleteService, PlaceEntry } from '../../services/location-autocomplete.service';
 
-const HUBLI = { description: 'Hubli, Karnataka, India', place_id: 'p1', structured_formatting: { main_text: 'Hubli' } };
-const PUNE = { description: 'Pune, Maharashtra, India', place_id: 'p2', structured_formatting: { main_text: 'Pune' } };
+const HUBLI = { description: 'Hubli, Karnataka, India', place_id: 'p1', main_text: 'Hubli' };
+const PUNE = { description: 'Pune, Maharashtra, India', place_id: 'p2', main_text: 'Pune' };
 
 function installFakeMaps(predictions: any[]): void {
+  const placeFor = (id: string) => {
+    const hubli = id === 'p1';
+    return {
+      addressComponents: [
+        { longText: hubli ? 'Hubli' : 'Pune', types: ['locality'] },
+        { longText: hubli ? 'Karnataka' : 'Maharashtra', types: ['administrative_area_level_1'] },
+      ],
+      location: { lat: () => (hubli ? 15.36 : 18.52), lng: () => (hubli ? 75.12 : 73.85) },
+      fetchFields: async () => undefined,
+    };
+  };
   (window as any).google = {
     maps: {
       places: {
-        PlacesServiceStatus: { OK: 'OK', ZERO_RESULTS: 'ZERO_RESULTS' },
         AutocompleteSessionToken: class {},
-        AutocompleteService: class {
-          getPlacePredictions(_req: any, cb: any) {
-            cb(predictions.length ? predictions : null, predictions.length ? 'OK' : 'ZERO_RESULTS');
-          }
-        },
-        PlacesService: class {
-          getDetails(req: any, cb: any) {
-            const hubli = req.placeId === 'p1';
-            cb({
-              address_components: [
-                { long_name: hubli ? 'Hubli' : 'Pune', types: ['locality'] },
-                { long_name: hubli ? 'Karnataka' : 'Maharashtra', types: ['administrative_area_level_1'] },
-              ],
-              geometry: { location: { lat: () => (hubli ? 15.36 : 18.52), lng: () => (hubli ? 75.12 : 73.85) } },
-            }, 'OK');
-          }
+        AutocompleteSuggestion: {
+          fetchAutocompleteSuggestions: async () => ({
+            suggestions: predictions.map(p => ({
+              placePrediction: {
+                placeId: p.place_id,
+                text: { text: p.description },
+                mainText: { text: p.main_text },
+                toPlace: () => placeFor(p.place_id),
+              },
+            })),
+          }),
         },
       },
     },
@@ -142,7 +147,7 @@ describe('LocationInputComponent', () => {
   it('adds typed text on comma and when Maps is unavailable (ready is false)', run(() => {
     setup();
     const service = TestBed.inject(LocationAutocompleteService);
-    spyOn<any>(service, 'loadGoogle').and.callFake(() => Promise.reject(new Error('blocked')));
+    spyOn<any>(service, 'loadPlaces').and.callFake(() => Promise.reject(new Error('blocked')));
     spyOn(console, 'error');
     type('Hubli');
     key(',');

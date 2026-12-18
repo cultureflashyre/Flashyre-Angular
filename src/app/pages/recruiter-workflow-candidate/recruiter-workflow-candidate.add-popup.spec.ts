@@ -136,6 +136,22 @@ describe('RecruiterWorkflowCandidate: Add Candidate popup mandatory fields', () 
       expect(keys(sent())).not.toContain('resume');
     });
 
+    it('sends the current location with its coordinates when it was picked from Google', () => {
+      fillMandatory();
+      c.currentLocationsList = [{ name: 'Pune, Maharashtra', lat: 18.52, lng: 73.85 }];
+      c.candidateForm.patchValue({ current_location: 'Pune, Maharashtra' });
+      c.onSubmit();
+      expect(sent().get('current_latitude')).toBe('18.52');
+      expect(sent().get('current_longitude')).toBe('73.85');
+    });
+
+    it('sends no coordinates for a current location that was only typed', () => {
+      fillMandatory();
+      c.currentLocationsList = [{ name: 'Typed Town', lat: null, lng: null }];
+      c.onSubmit();
+      expect(keys(sent())).not.toContain('current_latitude');
+    });
+
     it('sends only the fields that have values', () => {
       fillMandatory();
       c.onSubmit();

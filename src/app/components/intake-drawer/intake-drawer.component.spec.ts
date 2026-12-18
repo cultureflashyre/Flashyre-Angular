@@ -116,7 +116,7 @@ describe('IntakeDrawerComponent', () => {
       expect(chips('.loc-current')).toEqual(['Bengaluru']);
     });
 
-    it('sends picked places with lat/lng, typed ones as plain names, and the current location as a name', () => {
+    it('sends picked places with lat/lng, typed ones as plain names, and the current location with its coordinates', () => {
       open(person());
       component.locations = [{ name: 'Hubli, Karnataka', lat: 15.36, lng: 75.12 }, { name: 'Typed Town', lat: null, lng: null }];
       component.currentLocation = [{ name: 'Pune, Maharashtra', lat: 18.5, lng: 73.8 }];
@@ -124,6 +124,17 @@ describe('IntakeDrawerComponent', () => {
       expect(payload.preferred_location).toEqual([
         { name: 'Hubli, Karnataka', lat: 15.36, lng: 75.12 }, { name: 'Typed Town', lat: null, lng: null }]);
       expect(payload.current_location).toBe('Pune, Maharashtra');
+      expect(payload.current_latitude).toBe(18.5);
+      expect(payload.current_longitude).toBe(73.8);
+    });
+
+    it('sends no coordinates for a current location that was only typed', () => {
+      open(person());
+      component.currentLocation = [{ name: 'Typed Town', lat: null, lng: null }];
+      const payload = component.buildPayload();
+      expect(payload.current_location).toBe('Typed Town');
+      expect('current_latitude' in payload).toBeFalse();
+      expect('current_longitude' in payload).toBeFalse();
     });
 
     it('leaves the location keys out when there are none', () => {

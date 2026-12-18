@@ -1,11 +1,10 @@
-/// <reference types="google.maps" />
 import {
   ChangeDetectionStrategy, ChangeDetectorRef, Component, EventEmitter, Input, OnDestroy, OnInit, Output
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { Subject, Subscription } from 'rxjs';
 import { debounceTime, distinctUntilChanged, switchMap } from 'rxjs/operators';
-import { LocationAutocompleteService, PlaceEntry } from '../../services/location-autocomplete.service';
+import { LocationAutocompleteService, PlaceEntry, PlaceSuggestion } from '../../services/location-autocomplete.service';
 
 /**
  * Chips plus a Google Places suggestion dropdown. Works as free text when Maps is unavailable: Enter or comma
@@ -54,7 +53,7 @@ export class LocationInputComponent implements OnInit, OnDestroy {
   @Output() valueChange = new EventEmitter<PlaceEntry[]>();
 
   term = '';
-  suggestions: google.maps.places.AutocompletePrediction[] = [];
+  suggestions: PlaceSuggestion[] = [];
   highlighted = -1;
   open = false;
 
@@ -134,7 +133,7 @@ export class LocationInputComponent implements OnInit, OnDestroy {
   }
 
   /** Picks a suggestion: resolves its details, then adds it. */
-  pick(prediction: google.maps.places.AutocompletePrediction): void {
+  pick(prediction: PlaceSuggestion): void {
     this.close();
     this.clearTerm();
     this.begin();

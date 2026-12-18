@@ -511,8 +511,14 @@ export class IntakeDrawerComponent implements OnChanges, OnDestroy {
     if (this.locations.length) {
       payload.preferred_location = this.locations.map(l => ({ name: l.name, lat: l.lat ?? null, lng: l.lng ?? null }));
     }
-    const current = this.currentLocation[0]?.name?.trim();
-    if (current) { payload.current_location = current; }
+    const current = this.currentLocation[0];
+    if (current?.name?.trim()) {
+      payload.current_location = current.name.trim();
+      if (current.lat != null && current.lng != null) {
+        payload.current_latitude = current.lat;
+        payload.current_longitude = current.lng;
+      }
+    }
     if (this.resumeFile && this.aiFilled.length) { payload.ai_filled_fields = [...this.aiFilled]; }
     return payload;
   }
