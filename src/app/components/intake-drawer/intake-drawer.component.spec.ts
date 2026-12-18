@@ -337,10 +337,10 @@ describe('IntakeDrawerComponent', () => {
       expect(component.resumeFile).toBeNull();
     });
 
-    it('refuses a file over 20 MB or of another type with a clear message and does not read it', () => {
+    it('refuses a file over 1 MB or of another type with a clear message and does not read it', () => {
       open(person());
-      component.chooseResume(pdf('big.pdf', 20 * 1024 * 1024 + 1));
-      expect(component.parseMessage).toContain('20 MB');
+      component.chooseResume(pdf('big.pdf', 1 * 1024 * 1024 + 1));
+      expect(component.parseMessage).toContain('1 MB');
       component.chooseResume(pdf('notes.txt'));
       expect(component.parseMessage).toContain('PDF, DOC or DOCX');
       component.chooseResume(pdf('empty.pdf', 0));
@@ -349,9 +349,9 @@ describe('IntakeDrawerComponent', () => {
       expect(component.resumeFile).toBeNull();
     });
 
-    it('accepts a file of exactly 20 MB', fakeAsync(() => {
+    it('accepts a file of exactly 1 MB', fakeAsync(() => {
       open(person());
-      startParse(pdf('limit.pdf', 20 * 1024 * 1024));
+      startParse(pdf('limit.pdf', 1 * 1024 * 1024));
       answerStatus({ status: 'PROCESSING' });
       component.close();
       discardPeriodicTasks();
