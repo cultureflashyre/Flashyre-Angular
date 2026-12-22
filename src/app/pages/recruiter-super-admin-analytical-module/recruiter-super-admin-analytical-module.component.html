@@ -112,6 +112,10 @@
             <span>User Management</span>
             <span class="tab-count" *ngIf="userList.length > 0">{{ userList.length }}</span>
           </button>
+          <button class="tab" [class.active]="activeTab === 'skills'" (click)="setActiveTab('skills')">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>
+            <span>Skills</span>
+          </button>
           <button class="tab" [class.active]="activeTab === 'tests'" (click)="setActiveTab('tests')">
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
             <span>Test Lab</span>
@@ -490,6 +494,94 @@
       <!-- ================================================================= -->
       <!-- TAB: RECRUITER INSIGHTS -->
       <!-- ================================================================= -->
+      <!-- TAB: SKILLS (what users typed, duplicates, merges) -->
+      <div *ngIf="activeTab === 'skills'" class="tab-content">
+        <div class="card table-card">
+          <div class="table-card-head">
+            <div>
+              <h3 style="margin:0;">Skills added by users</h3>
+              <p style="margin:4px 0 0; color: var(--ink-3); font-size: 13px;">The list is tidied automatically every night. Use this page only for the exceptions below.</p>
+            </div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+              <button class="btn" [class.primary]="skillView === 'review'" [class.secondary]="skillView !== 'review'" (click)="setSkillView('review')">To review</button>
+              <button class="btn" [class.primary]="skillView === 'hidden'" [class.secondary]="skillView !== 'hidden'" (click)="setSkillView('hidden')">Hidden</button>
+              <input type="text" placeholder="Search skills" [(ngModel)]="skillSearch" (keyup.enter)="skillPage = 1; loadSkills()" style="padding:8px 12px; border:1px solid var(--line); border-radius:8px;" />
+              <button class="btn secondary" [disabled]="skillsBusy" (click)="removeUnusedSkills()">Hide unused skills</button>
+            </div>
+          </div>
+          <div *ngIf="skillsMessage" style="padding: 10px 24px; color: var(--ink-2); font-size: 13px;">{{ skillsMessage }}</div>
+          <div class="table-responsive">
+            <table class="custom-table">
+              <thead>
+                <tr><th>Skill</th><th>Added by</th><th>Added</th><th>Used in</th><th></th></tr>
+              </thead>
+              <tbody>
+                <tr *ngFor="let row of skillRows">
+                  <td>{{ row.name }}</td>
+                  <td>{{ row.added_by || '-' }} <span *ngIf="row.added_by_type" style="color: var(--ink-3);">({{ row.added_by_type }})</span></td>
+                  <td>{{ row.added_at | date:'dd MMM yyyy' }}</td>
+                  <td>{{ row.requirements }} requirement(s)</td>
+                  <td>
+                    <button class="btn secondary" *ngIf="!row.is_hidden" [disabled]="skillsBusy" (click)="hideSkill(row)">Hide</button>
+                    <button class="btn secondary" *ngIf="row.is_hidden" [disabled]="skillsBusy" (click)="unhideSkill(row)">Show again</button>
+                  </td>
+                </tr>
+                <tr *ngIf="skillRows.length === 0"><td colspan="5" style="text-align:center; padding: 24px; color: var(--ink-3);">Nothing here. Skills used by 3 or more requirements are trusted and do not need review.</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="table-card-head" *ngIf="skillTotal > skillPageSize">
+            <span>Page {{ skillPage }} of {{ skillPages }} ({{ skillTotal }} skills)</span>
+            <div style="display:flex; gap:8px;">
+              <button class="btn secondary" [disabled]="skillPage <= 1" (click)="skillGoToPage(skillPage - 1)">Previous</button>
+              <button class="btn secondary" [disabled]="skillPage >= skillPages" (click)="skillGoToPage(skillPage + 1)">Next</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card table-card">
+          <div class="table-card-head"><h3 style="margin:0;">Possible duplicates</h3></div>
+          <div class="table-responsive">
+            <table class="custom-table">
+              <thead><tr><th>Skill A</th><th>Skill B</th><th>Merge</th></tr></thead>
+              <tbody>
+                <tr *ngFor="let pair of skillDuplicates">
+                  <td>{{ pair.a.name }} <span style="color: var(--ink-3);">({{ pair.a.uses }} uses)</span></td>
+                  <td>{{ pair.b.name }} <span style="color: var(--ink-3);">({{ pair.b.uses }} uses)</span></td>
+                  <td>
+                    <button class="btn secondary" [disabled]="skillsBusy" (click)="mergeSkills(pair.a, pair.b)">A into B</button>
+                    <button class="btn secondary" [disabled]="skillsBusy" (click)="mergeSkills(pair.b, pair.a)">B into A</button>
+                  </td>
+                </tr>
+                <tr *ngIf="skillDuplicates.length === 0"><td colspan="3" style="text-align:center; padding: 24px; color: var(--ink-3);">No similar skills found.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card table-card">
+          <div class="table-card-head"><h3 style="margin:0;">Recent merges</h3></div>
+          <div class="table-responsive">
+            <table class="custom-table">
+              <thead><tr><th>Merged skill</th><th>Into</th><th>How</th><th>When</th><th></th></tr></thead>
+              <tbody>
+                <tr *ngFor="let m of skillMerges">
+                  <td>{{ m.from }}</td>
+                  <td>{{ m.into }}</td>
+                  <td>{{ m.automatic ? 'Automatic' : 'By you' }}</td>
+                  <td>{{ m.merged_at | date:'dd MMM yyyy, hh:mm a' }}</td>
+                  <td>
+                    <span *ngIf="m.undone" style="color: var(--ink-3);">Undone</span>
+                    <button class="btn secondary" *ngIf="!m.undone" [disabled]="skillsBusy" (click)="undoSkillMerge(m)">Undo</button>
+                  </td>
+                </tr>
+                <tr *ngIf="skillMerges.length === 0"><td colspan="5" style="text-align:center; padding: 24px; color: var(--ink-3);">No merges yet.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
       <div *ngIf="activeTab === 'tests'" class="tab-content">
         <app-qa-lab></app-qa-lab>
       </div>

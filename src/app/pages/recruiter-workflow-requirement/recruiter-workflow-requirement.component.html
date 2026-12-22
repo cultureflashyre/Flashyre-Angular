@@ -103,17 +103,17 @@
       <div class="card">
         <div class="card-head">
           <div class="tabs">
-            <button class="tab" [class.active]="bulkStatusSelected === ''" (click)="bulkStatusSelected = ''; applyFiltersAndSort()">All Requirements <span class="tab-count">{{ masterRequirements.length }}</span></button>
-            <button class="tab" [class.active]="bulkStatusSelected === 'Active'" (click)="bulkStatusSelected = 'Active'; applyFiltersAndSort()">Active <span class="tab-count">{{ getCount('Active') }}</span></button>
-            <button class="tab" [class.active]="bulkStatusSelected === 'On-hold'" (click)="bulkStatusSelected = 'On-hold'; applyFiltersAndSort()">On Hold <span class="tab-count">{{ getCount('On-hold') }}</span></button>
-            <button class="tab" [class.active]="bulkStatusSelected === 'Hired'" (click)="bulkStatusSelected = 'Hired'; applyFiltersAndSort()">Hired <span class="tab-count">{{ getCount('Hired') }}</span></button>
-            <button class="tab" [class.active]="bulkStatusSelected === 'Closed'" (click)="bulkStatusSelected = 'Closed'; applyFiltersAndSort()">Closed <span class="tab-count">{{ getCount('Closed') }}</span></button>
+            <button class="tab" [class.active]="activeTab === ''" (click)="selectTab('')">All Requirements <span class="tab-count">{{ getCount('') }}</span></button>
+            <button class="tab" [class.active]="activeTab === 'Active'" (click)="selectTab('Active')">Active <span class="tab-count">{{ getCount('Active') }}</span></button>
+            <button class="tab" [class.active]="activeTab === 'On-hold'" (click)="selectTab('On-hold')">On Hold <span class="tab-count">{{ getCount('On-hold') }}</span></button>
+            <button class="tab" [class.active]="activeTab === 'Closed'" (click)="selectTab('Closed')">Closed <span class="tab-count">{{ getCount('Closed') }}</span></button>
+            <button *ngIf="isSuperUser" class="tab" [class.active]="activeTab === 'Deleted'" (click)="selectTab('Deleted')">Deleted <span class="tab-count">{{ getCount('Deleted') }}</span></button>
           </div>
           <div class="toolbar">
             
             <div class="search">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-              <input type="text" placeholder="Search client, role, skills..." [(ngModel)]="searchQuery" (ngModelChange)="applyFiltersAndSort()" />
+              <input type="text" placeholder="Search client, role, skills..." [(ngModel)]="searchQuery" (ngModelChange)="onSearchChange()" />
             </div>
             
             <div style="position: relative;">
@@ -164,7 +164,7 @@
               </select>
             </div>
 
-            <button *ngIf="isSuperUser" class="btn danger" style="width: 110px; justify-content: center;" (click)="deleteSelectedRequirements()" [disabled]="!isAnySelected">
+            <button *ngIf="isSuperUser && activeTab !== 'Deleted'" class="btn danger" style="width: 110px; justify-content: center;" (click)="deleteSelectedRequirements()" [disabled]="!isAnySelected">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
               Delete
             </button>
@@ -185,7 +185,7 @@
         </div>
 
         <div class="results-bar">
-          <div class="results-text">Showing <strong>{{ requirementsList.length }}</strong> requirements</div>
+          <div class="results-text">Showing <strong>{{ requirementsList.length }}</strong> of <strong>{{ totalCount }}</strong> requirements</div>
         </div>
 
         <ng-container *ngIf="masterRequirements.length > 0">
@@ -195,7 +195,7 @@
                  <thead>
                    <tr>
                      <th class="col-check">
-                       <input *ngIf="isSuperUser" type="checkbox" class="checkbox" [(ngModel)]="isAllSelected" (change)="toggleSelectAll()" />
+                       <input *ngIf="isSuperUser && activeTab !== 'Deleted'" type="checkbox" class="checkbox" [(ngModel)]="isAllSelected" (change)="toggleSelectAll()" />
                      </th>
                      <th class="col-role">Role &amp; Client</th>
                      <th class="col-meta">Experience &amp; Salary</th>
@@ -209,7 +209,7 @@
                  <tbody>
                    <tr *ngFor="let item of requirementsList; let i = index; trackBy: trackByRequirement">
                      <td class="col-check" data-label="">
-                       <input *ngIf="isSuperUser" type="checkbox" class="checkbox" [(ngModel)]="item.selected" (change)="checkIfAllSelected()" />
+                       <input *ngIf="isSuperUser && activeTab !== 'Deleted'" type="checkbox" class="checkbox" [(ngModel)]="item.selected" (change)="checkIfAllSelected()" />
                      </td>
                      <td data-label="Role & Client">
                        <div class="req-id">
@@ -256,10 +256,9 @@
                        <div class="status-wrap">
                          <div class="status-badge" [ngClass]="{
                            'status-active': item.status === 'Active' || !item.status,
-                           'status-on-hold': item.status === 'On Hold',
-                           'status-closed': item.status === 'Closed',
-                           'status-hired': item.status === 'Hired'
-                         }" (click)="toggleStatusPopover(item, $event)">
+                           'status-on-hold': item.status === 'On-hold',
+                           'status-closed': item.status === 'Closed' || item.status === 'Deleted'
+                         }" (click)="item.status !== 'Deleted' && toggleStatusPopover(item, $event)">
                            <span class="dot"></span>{{ item.status || 'Active' }}<span class="arrow">▼</span>
                          </div>
                          <ul class="status-popover" *ngIf="item.showStatusDropdown">
@@ -271,17 +270,20 @@
                      </td>
                      <td data-label="Actions">
                        <div class="row-actions">
+                         <button *ngIf="item.status === 'Deleted'" class="ats-btn" (click)="restoreRequirement(item)" title="Restore this requirement">
+                           Restore
+                         </button>
                          <button class="ats-btn" (click)="navigateToAts(item.id)" title="Go to ATS">
                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
                            ATS
                          </button>
-                         <button *ngIf="canShowAssessmentButton(item)" class="row-action" (click)="onCreateAssessment(item)" title="Create assessment">
+                         <button *ngIf="item.status !== 'Deleted' && canShowAssessmentButton(item)" class="row-action" (click)="onCreateAssessment(item)" title="Create assessment">
                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/><path d="m9 14 2 2 4-4"/></svg>
                          </button>
-                         <button class="row-action" title="Edit" (click)="onEdit(item)">
+                         <button *ngIf="item.status !== 'Deleted'" class="row-action" title="Edit" (click)="onEdit(item)">
                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
                          </button>
-                         <button *ngIf="isSuperUser" class="row-action danger" title="Delete" (click)="deleteCardFromUi(i)">
+                         <button *ngIf="isSuperUser && item.status !== 'Deleted'" class="row-action danger" title="Delete" (click)="deleteCardFromUi(i)">
                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
                          </button>
                        </div>
@@ -503,7 +505,7 @@
             <label>Interview Location <span class="req">*</span></label>
             <div class="chip-input" [ngClass]="{'invalid': isInterviewLocationInvalid}">
               <span class="chip-pill" *ngFor="let loc of interviewLocationsList; let i = index">
-                {{ loc }}
+                {{ loc.address }}
                 <button class="x" type="button" (click)="removeInterviewLocation(i)">×</button>
               </span>
               <input #locInput type="text" placeholder="+ Add location (press Enter)" (input)="onInterviewLocationInput($event)" (keydown.enter)="addManualInterviewLocation($event)" />
@@ -526,16 +528,27 @@
         </div>
 
         <div class="form-grid-2">
-          <div class="field">
+          <div class="field" style="position: relative;">
             <label>Mandatory Skills <span class="req">*</span></label>
             <div class="chip-input scrollable-chips">
               <span class="chip-pill" *ngFor="let skill of skills; let i = index">
                 {{ skill }}
                 <button class="x" type="button" (click)="removeSkill(i)">×</button>
               </span>
-              <input #skillInput type="text" placeholder="+ Add skill (press Enter)" (keydown.enter)="$event.preventDefault(); addSkill($event)" />
+              <input #skillInput type="text" autocomplete="off" placeholder="+ Search or add a skill"
+                     (input)="onSkillInput($event)" (keydown)="onSkillKey($any($event), skillInput)" (blur)="onSkillBlur()" />
             </div>
-            <div class="hint">AI extracted these from the JD. Click × to remove or type to add.</div>
+            <div class="suggestions skill-suggestions" *ngIf="showSkillDropdown && skillOptions.length > 0">
+              <ng-container *ngFor="let option of skillOptions; let i = index">
+                <div class="suggestion-note" *ngIf="option.kind === 'suggest' && (i === 0 || skillOptions[i - 1].kind !== 'suggest')">Did you mean:</div>
+                <div class="suggestion" [class.active]="i === activeSkillIndex" [class.add-row]="option.kind === 'add'"
+                     (mousedown)="$event.preventDefault(); pickSkill(option.name, skillInput)">
+                  <ng-container *ngIf="option.kind === 'add'">Add "{{ option.name }}" as a new skill</ng-container>
+                  <ng-container *ngIf="option.kind !== 'add'">{{ option.name }}</ng-container>
+                </div>
+              </ng-container>
+            </div>
+            <div class="hint">Type to search the skill list and click one to select it. If it is not listed, keep typing and press Enter to add it.</div>
           </div>
           <div class="field" style="position: relative;">
             <label>Locations</label>
@@ -568,21 +581,21 @@
             <label>Assign To <span class="req">*</span></label>
             <div class="multi-select">
               <span class="user-chip" *ngFor="let user of selectedAssignees; let i = index">
-                <span class="av">{{ user.first_name[0] }}{{ user.last_name[0] }}</span>
+                <span class="av">{{ (user.first_name || '')[0] }}{{ (user.last_name || '')[0] }}</span>
                 {{ user.first_name }} {{ user.last_name }}
                 <button class="x" type="button" (click)="removeUser(i); $event.stopPropagation()">×</button>
               </span>
-              <input type="text" placeholder="Search admins or recruiters…" [(ngModel)]="userSearchText" (input)="filterUsers()" (focus)="filterUsers()" (blur)="closeUserDropdown()" />
+              <input type="text" placeholder="Search recruiters by name or email…" [(ngModel)]="userSearchText" (input)="filterUsers()" (focus)="filterUsers()" (blur)="closeUserDropdown()" />
             </div>
             <div class="users-dd" *ngIf="isUserDropdownOpen && filteredUsers.length > 0">
               <div class="user-row" *ngFor="let user of filteredUsers" (mousedown)="selectUser(user)">
-                <span class="av">{{ user.first_name[0] }}{{ user.last_name[0] }}</span>
+                <span class="av">{{ (user.first_name || '')[0] }}{{ (user.last_name || '')[0] }}</span>
                 <span>{{ user.first_name }} {{ user.last_name }}</span>
-                <span class="role">{{ user.user_type }}</span>
+                <span class="role">{{ user.email }}</span>
               </div>
             </div>
             <div class="users-dd" *ngIf="isUserDropdownOpen && filteredUsers.length === 0" style="padding:10px; color:var(--ink-3); font-size:13px;">
-              No matching users found.
+              No matching recruiters found.
             </div>
           </div>
           <div class="field">

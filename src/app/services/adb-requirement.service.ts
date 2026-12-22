@@ -1,5 +1,5 @@
 import { Injectable } from '@angular/core';
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { environment } from '../../environments/environment';
 
@@ -27,8 +27,28 @@ export class AdbRequirementService {
   }
 
   // Add this method to fetch the list
-  getRequirements(page: number = 1): Observable<any> {
-    return this.http.get(`${this.apiUrl}?page=${page}`);
+  /** One page of 30. `status` is a tab (Active, On-hold, Closed, Deleted); empty means all. */
+  getRequirements(page: number = 1, status: string = '', search: string = ''): Observable<any> {
+    let params = new HttpParams().set('page', String(page));
+    if (status) { params = params.set('status', status); }
+    if (search.trim()) { params = params.set('search', search.trim()); }
+    return this.http.get(this.apiUrl, { params });
+  }
+
+  /** Active recruiters for the Assign To list, searched by first name, last name, e-mail or full name. */
+  getRecruiters(search: string = ''): Observable<any[]> {
+    let params = new HttpParams();
+    if (search.trim()) { params = params.set('search', search.trim()); }
+    return this.http.get<any[]>(`${this.apiUrl}recruiters/`, { params });
+  }
+
+  /** Skills for the Mandatory Skills dropdown: matches, "can be added", and "did you mean" suggestions. */
+  searchSkills(q: string): Observable<{ results: { id: number; name: string; category: string | null }[]; can_add: boolean; did_you_mean: { id: number; name: string }[] }> {
+    return this.http.get<any>(`${this.apiUrl}skills/`, { params: new HttpParams().set('q', q.trim()) });
+  }
+
+  restoreRequirement(id: number): Observable<any> {
+    return this.http.post(`${this.apiUrl}${id}/restore/`, {});
   }
   
   getActiveRequirementsList(): Observable<any> {

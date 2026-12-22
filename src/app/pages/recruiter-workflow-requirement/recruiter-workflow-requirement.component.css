@@ -1120,3 +1120,7 @@
     font-size: 12px;
     font-weight: 500;
   }
+  .skill-suggestions { position: absolute; z-index: 50; width: 100%; top: 100%; max-height: 260px; overflow-y: auto; }
+  .suggestion.active { background: var(--surface-sunk); color: var(--ink); }
+  .suggestion.add-row { color: var(--info); font-weight: 600; }
+  .suggestion-note { padding: 6px 12px; font-size: 12px; color: var(--ink-3); background: var(--surface-sunk); }

@@ -1,4 +1,4 @@
-import { Component, OnInit, NgZone, OnDestroy, AfterViewInit } from '@angular/core';
+import { Component, OnInit, NgZone, OnDestroy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { Router, RouterModule } from '@angular/router';
 import { Title, Meta } from '@angular/platform-browser';
@@ -9,9 +9,8 @@ import jsPDF from 'jspdf';
 import html2canvas from 'html2canvas';
 import { forkJoin, Subject, Subscription, timer, of, Observable } from 'rxjs'; // ADDED timer
 import { AlertMessageComponent } from '../../components/alert-message/alert-message.component';
-import { debounceTime, distinctUntilChanged, switchMap, tap, finalize, takeWhile } from 'rxjs/operators';
-import { Loader } from '@googlemaps/js-api-loader';
-import { environment } from 'src/environments/environment';
+import { debounceTime, distinctUntilChanged, switchMap, tap, finalize, takeWhile, map, catchError } from 'rxjs/operators';
+import { LocationAutocompleteService, PlaceSuggestion } from '../../services/location-autocomplete.service';
 import { SuperAdminService } from '../../services/super-admin.service';
 
 import { RecruiterSidebarComponent } from '../../components/recruiter-sidebar/recruiter-sidebar.component';
@@ -33,7 +32,7 @@ import { NotificationBellComponent } from '../../components/notification-bell/no
     NotificationBellComponent
   ]
 })
-export class RecruiterWorkflowRequirement implements OnInit, AfterViewInit, OnDestroy {
+export class RecruiterWorkflowRequirement implements OnInit, OnDestroy {
 
   // Add these properties to track current user context
   userType: string = '';
@@ -42,10 +41,11 @@ export class RecruiterWorkflowRequirement implements OnInit, AfterViewInit, OnDe
   statusOptions = [
     { label: 'Active', color: '#28a745' },  // Green
     { label: 'On-hold', color: '#ffc107' }, // Yellow
-    { label: 'Hired', color: '#17a2b8' },   // Blue
     { label: 'Closed', color: '#dc3545' }   // Red
   ];
   bulkStatusSelected: string = '';
+  activeTab: string = '';            // '' = all, else Active / On-hold / Closed / Deleted
+  private searchInput$ = new Subject<string>();
   isSuperUser: boolean = false;
   clientName: string = '';
   subClientName: string = '';
@@ -55,6 +55,14 @@ export class RecruiterWorkflowRequirement implements OnInit, AfterViewInit, OnDe
 
   // 🟢 NEW: Skills Array for Chips Input
   skills: string[] = [];
+  // Mandatory Skills dropdown (master skill list)
+  skillTerm = '';
+  skillResults: { id: number; name: string; category: string | null }[] = [];
+  skillDidYouMean: { id: number; name: string }[] = [];
+  skillCanAdd = false;
+  showSkillDropdown = false;
+  activeSkillIndex = -1;
+  private skillInput$ = new Subject<string>();
 
   // 🟢 NEW: Location Array for Chips Input (objects with name, lat, lng)
   locations: any[] = [];
@@ -70,7 +78,7 @@ export class RecruiterWorkflowRequirement implements OnInit, AfterViewInit, OnDe
 
   // --- NEW PROPERTIES FOR ADDITIONAL DETAILS LOCATION ---
   private additionalLocationInput$ = new Subject<string>(); // Stream for dynamic rows
-  additionalLocationSuggestions: google.maps.places.AutocompletePrediction[] = []; // Suggestions list
+  additionalLocationSuggestions: PlaceSuggestion[] = []; // Suggestions list
   activeDetailIndex: number | null = null; // Tracks which row is currently typing
 
   clientList: any[] = []; // Stores the API response
@@ -91,22 +99,17 @@ export class RecruiterWorkflowRequirement implements OnInit, AfterViewInit, OnDe
   showDetailsModal = false;
   selectedReqDetails: any | null = null;
 
-  // --- Google Maps Properties ---
-  private readonly googleMapsApiKey: string = environment.googleMapsApiKey;
-  private loader: Loader;
-  private placesService: google.maps.places.AutocompleteService | undefined;
-  private sessionToken: google.maps.places.AutocompleteSessionToken | undefined;
-  private google: any;
+  // --- Places: the same shared service the recruiter candidate page uses ---
 
   // Streams for Debouncing Input
   private interviewLocationInput$ = new Subject<string>();
   private locationChipInput$ = new Subject<string>();
 
   // Suggestions State
-  interviewLocationSuggestions: google.maps.places.AutocompletePrediction[] = [];
+  interviewLocationSuggestions: PlaceSuggestion[] = [];
   showInterviewLocationSuggestions = false;
 
-  locationChipSuggestions: google.maps.places.AutocompletePrediction[] = [];
+  locationChipSuggestions: PlaceSuggestion[] = [];
   showLocationChipSuggestions = false;
 
   // NEW: Dropdown Positioning Properties
@@ -115,7 +118,7 @@ export class RecruiterWorkflowRequirement implements OnInit, AfterViewInit, OnDe
   dropdownWidth: number = 0;
 
   // Selected Data Array (for Pills)
-  interviewLocationsList: string[] = [];
+  interviewLocationsList: { address: string; placeId: string | null; lat: number | null; lng: number | null }[] = [];
 
   private subscriptions = new Subscription();
   private pollSubscription?: Subscription; // ADDED FOR NATIVE RXJS POLLING
@@ -174,9 +177,6 @@ export class RecruiterWorkflowRequirement implements OnInit, AfterViewInit, OnDe
   prevPageUrl: string | null = null;
 
   // --- Structured Location Fields (from Google Places) ---
-  selectedCity: string = '';
-  selectedState: string = '';
-  selectedPlaceId: string = '';
 
   // STEP 1: REPLACE your existing parseErrorResponse function with this new, smarter version.
   /**
@@ -186,15 +186,27 @@ export class RecruiterWorkflowRequirement implements OnInit, AfterViewInit, OnDe
    * @returns A formatted string listing all validation errors.
    */
   private parseErrorResponse(err: any): string {
-    const errors = err.error;
-
-    // Handle cases where the error isn't a structured object
-    if (!errors || typeof errors !== 'object') {
-      return 'An unexpected error occurred. Please try again.';
+    // The server answers { error: { code, message, details } }; details is { field: [messages] }.
+    if (err?.status === 0) {
+      return 'We could not reach the server. Please check your internet connection and try again.';
+    }
+    if (err?.status === 401) {
+      return 'Your session has ended. Please sign in again.';
+    }
+    if (err?.status === 403) {
+      return this.plainMessage(err.error?.error?.message) ||
+        'You do not have permission to do this.';
+    }
+    if (err?.status >= 500) {
+      return 'Something went wrong on our side. Please try again in a moment.';
     }
 
-    // This is the "translator" map from backend field names to user-friendly labels.
-    const fieldNameMap: { [key: string]: string } = {
+    const body = err?.error?.error || err?.error;
+    if (!body || typeof body !== 'object') {
+      return 'Something went wrong. Please try again.';
+    }
+
+    const labels: { [key: string]: string } = {
       client_name: 'Client Name',
       sub_client_name: 'Sub Client',
       job_role: 'Job Role',
@@ -206,39 +218,59 @@ export class RecruiterWorkflowRequirement implements OnInit, AfterViewInit, OnDe
       salary_min: 'Salary (Min)',
       salary_max: 'Salary (Max)',
       interview_location: 'Interview Location',
+      interview_locations: 'Interview Location',
       interview_date: 'Interview Date',
       notice_period: 'Notice Period',
       gender: 'Gender',
       file_attachment: 'File Upload',
       assigned_users: 'Assigned To',
-      location_details: 'Location Details',
-      skills: 'Mandatory Skills'
+      location: 'Location',
+      location_details: 'Additional Details',
+      skills: 'Mandatory Skills',
+      status: 'Status'
     };
 
-    const errorMessages: string[] = [];
-
-    // Loop through each key (field name) in the error object from Django
-    for (const key in errors) {
-      if (Object.prototype.hasOwnProperty.call(errors, key)) {
-        const friendlyName = fieldNameMap[key] || key.replace(/_/g, ' ').replace(/\b\w/g, char => char.toUpperCase());
-        const messages = errors[key];
-
-        // Handle Django's list of errors
-        if (Array.isArray(messages) && messages.length > 0) {
-          // If the error is technical (like "Invalid pk"), provide a generic one if possible, 
-          // or just display what the server said.
-          errorMessages.push(`- ${friendlyName}: ${messages.join(' ')}`);
-        } else if (typeof messages === 'string') {
-          errorMessages.push(`- ${friendlyName}: ${messages}`);
-        }
-      }
+    const lines: string[] = [];
+    const details = body.details && typeof body.details === 'object' ? body.details : body;
+    for (const key of Object.keys(details)) {
+      if (['code', 'message', 'request_id', 'allowed', 'missing'].includes(key)) { continue; }
+      const raw = Array.isArray(details[key]) ? details[key].join(' ') : details[key];
+      if (typeof raw !== 'string' || !raw.trim()) { continue; }
+      const label = labels[key] || key.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+      lines.push(this.plainMessage(raw, label));
     }
-
-    if (errorMessages.length > 0) {
-      return 'Please correct the following errors:\n\n' + errorMessages.join('\n');
+    const missing: string[] = Array.isArray(details.missing) ? details.missing : [];
+    if (missing.length > 0) {
+      const names: { [key: string]: string } = {
+        description: 'job description', skills: 'a mandatory skill', locations: 'a location'
+      };
+      lines.push('This requirement cannot be active yet. It needs ' +
+        missing.map(m => names[m] || m).join(' and ') + '.');
     }
+    if (lines.length === 0 && body.message) {
+      lines.push(this.plainMessage(body.message));
+    }
+    const unique = Array.from(new Set(lines.filter(Boolean)));
+    if (unique.length === 0) { return 'Something went wrong. Please check your inputs and try again.'; }
+    return unique.length === 1 ? unique[0] : 'Please correct the following:\n\n' + unique.map(l => '- ' + l).join('\n');
+  }
 
-    return 'An unknown validation error occurred. Please check your inputs.';
+  /** Turns a server message into a sentence a person can act on; hides codes and technical text. */
+  private plainMessage(message: any, label: string = ''): string {
+    const text = typeof message === 'string' ? message.trim() : '';
+    if (!text) { return ''; }
+    if (/this field is required|may not be (blank|null)/i.test(text)) {
+      return label ? `${label} is missing.` : 'A required field is missing.';
+    }
+    if (/invalid pk|object does not exist/i.test(text)) {
+      return 'One of the selected recruiters could not be found. Please pick the recruiters again.';
+    }
+    if (/date has wrong format/i.test(text)) { return `${label || 'Date'} is not a valid date.`; }
+    if (/not a valid choice/i.test(text)) { return `${label || 'This field'} has a value that is not allowed.`; }
+    if (/a valid (integer|number)|must be a number/i.test(text)) { return `${label || 'This field'} must be a number.`; }
+    if (/^unknown skills?:/i.test(text)) { return text.replace(/^unknown skills?:/i, 'These skills are not in the skill list:'); }
+    if (/Traceback|Exception|Error:|object at 0x|<[a-z]/i.test(text)) { return 'Something went wrong. Please try again.'; }
+    return label && !text.toLowerCase().includes(label.toLowerCase()) ? `${label}: ${text}` : text;
   }
 
 
@@ -249,7 +281,8 @@ export class RecruiterWorkflowRequirement implements OnInit, AfterViewInit, OnDe
     private fb: FormBuilder,
     private router: Router,
     private ngZone: NgZone,
-    private superAdminService: SuperAdminService
+    private superAdminService: SuperAdminService,
+    private places: LocationAutocompleteService
     // ❌ POLLING SERVICE INJECTION REMOVED HERE
   ) {
     this.title.setTitle('Recruiter-Workflow-Requirement - Flashyre');
@@ -261,16 +294,6 @@ export class RecruiterWorkflowRequirement implements OnInit, AfterViewInit, OnDe
 
     this.minDate = `${year}-${month}-${day}`;
     this.initializeFilterForm();
-    // Add this line at the end of the constructor
-    this.loader = new Loader({
-      apiKey: this.googleMapsApiKey,
-      version: 'weekly',
-      libraries: ['places']
-    });
-  }
-
-  ngAfterViewInit(): void {
-    this.initializeGooglePlaces();
   }
 
   // 2. Add Helper methods for the custom dropdown UI
@@ -307,30 +330,34 @@ export class RecruiterWorkflowRequirement implements OnInit, AfterViewInit, OnDe
     }
   }
 
-  // --- Google Maps Initialization ---
-  private async initializeGooglePlaces(): Promise<void> {
-    try {
-      this.google = await this.loader.load();
-      this.placesService = new this.google.maps.places.AutocompleteService();
-    } catch (error) {
-      console.error('Fatal error: Google Maps script could not be loaded.', error);
-    }
-  }
-
   // --- Setup RxJS Stream for Location Input ---
   private setupLocationAutocomplete(): void {
     this.subscriptions.add(
       this.interviewLocationInput$.pipe(
         debounceTime(300),
         distinctUntilChanged(),
-        tap(() => {
-          this.showInterviewLocationSuggestions = true;
-          this.initSessionToken();
-        }),
+        tap(() => { this.showInterviewLocationSuggestions = true; }),
         switchMap(term => this.getPlacePredictions(term))
       ).subscribe(suggestions => {
         this.ngZone.run(() => {
           this.interviewLocationSuggestions = suggestions;
+        });
+      })
+    );
+
+    // Mandatory Skills: matches from the master skill list while typing
+    this.subscriptions.add(
+      this.skillInput$.pipe(
+        debounceTime(200),
+        switchMap(term => this.adbService.searchSkills(term).pipe(
+          catchError(() => of({ results: [], can_add: true, did_you_mean: [] }))
+        ))
+      ).subscribe(res => {
+        this.ngZone.run(() => {
+          if (!this.skillTerm) { return; }   // the box was cleared while the answer was on its way
+          this.skillResults = res.results || [];
+          this.skillDidYouMean = res.did_you_mean || [];
+          this.skillCanAdd = !!res.can_add;
         });
       })
     );
@@ -340,10 +367,7 @@ export class RecruiterWorkflowRequirement implements OnInit, AfterViewInit, OnDe
       this.locationChipInput$.pipe(
         debounceTime(300),
         distinctUntilChanged(),
-        tap(() => {
-          this.showLocationChipSuggestions = true;
-          this.initSessionToken();
-        }),
+        tap(() => { this.showLocationChipSuggestions = true; }),
         switchMap(term => this.getPlacePredictions(term))
       ).subscribe(suggestions => {
         this.ngZone.run(() => {
@@ -357,10 +381,7 @@ export class RecruiterWorkflowRequirement implements OnInit, AfterViewInit, OnDe
       this.additionalLocationInput$.pipe(
         debounceTime(300),
         distinctUntilChanged(),
-        tap(() => {
-          // We don't need a boolean flag here, rely on activeDetailIndex != null
-          this.initSessionToken();
-        }),
+        tap(() => { /* the row being typed in is activeDetailIndex */ }),
         switchMap(term => this.getPlacePredictions(term))
       ).subscribe(suggestions => {
         this.ngZone.run(() => {
@@ -368,12 +389,6 @@ export class RecruiterWorkflowRequirement implements OnInit, AfterViewInit, OnDe
         });
       })
     );
-  }
-
-  private initSessionToken(): void {
-    if (this.google && !this.sessionToken) {
-      this.sessionToken = new this.google.maps.places.AutocompleteSessionToken();
-    }
   }
 
   // 2. NEW: Input Handler for Dynamic Rows
@@ -403,60 +418,24 @@ export class RecruiterWorkflowRequirement implements OnInit, AfterViewInit, OnDe
 
   // 3. NEW: Selection Handler
   // 2. UPDATE: Selection Handler (Uses activeDetailIndex instead of passed index)
-  selectAdditionalLocation(prediction: google.maps.places.AutocompletePrediction): void {
+  selectAdditionalLocation(prediction: PlaceSuggestion): void {
     if (this.activeDetailIndex === null) return;
 
-    const currentIndex = this.activeDetailIndex;
-    const item = this.additionalDetails[currentIndex];
+    const item = this.additionalDetails[this.activeDetailIndex];
     if (item) {
       item.location = prediction.description;
-      if (prediction.place_id) {
-        item.place_id = prediction.place_id;
-        const placesService = new google.maps.places.PlacesService(
-          document.createElement('div')
-        );
-        placesService.getDetails(
-          { placeId: prediction.place_id, fields: ['address_components', 'geometry'] },
-          (place, status) => {
-            if (status === google.maps.places.PlacesServiceStatus.OK && place?.address_components) {
-              this.ngZone.run(() => {
-                let area = '';
-                let city = '';
-                let district = '';
-                let state = '';
-
-                for (const component of place.address_components!) {
-                  if (component.types.includes('sublocality') || component.types.includes('neighborhood')) {
-                    if (!area) area = component.long_name;
-                  } else if (component.types.includes('locality')) {
-                    city = component.long_name;
-                  } else if (component.types.includes('administrative_area_level_3') && !district) {
-                    district = component.long_name;
-                  } else if (component.types.includes('administrative_area_level_2') && !district) {
-                    district = component.long_name;
-                  } else if (component.types.includes('administrative_area_level_1')) {
-                    state = component.long_name;
-                  }
-                }
-
-                if (!city) city = prediction.structured_formatting?.main_text || '';
-
-                const formattedLocation = [area, city, district, state].filter(Boolean).join(', ');
-                item.location = formattedLocation || prediction.description;
-                item.city = city;
-                item.district = district;
-                item.state = state;
-              });
-            }
-          }
-        );
-      }
+      item.place_id = prediction.place_id || '';
+      this.places.resolve(prediction).subscribe(entry => {
+        item.location = entry.name || prediction.description;
+        item.city = entry.city || '';
+        item.state = entry.state || '';
+        item.place_id = entry.placeId || item.place_id;
+      });
     }
 
     // Reset
     this.additionalLocationSuggestions = [];
     this.activeDetailIndex = null;
-    this.sessionToken = undefined;
   }
 
   // 4. NEW: Blur Handler (Delayed close)
@@ -467,31 +446,8 @@ export class RecruiterWorkflowRequirement implements OnInit, AfterViewInit, OnDe
     }, 200);
   }
 
-  private getPlacePredictions(term: string): Observable<google.maps.places.AutocompletePrediction[]> {
-    if (!term.trim() || !this.placesService) {
-      return of([]);
-    }
-
-    if (!this.sessionToken && this.google) {
-      this.sessionToken = new this.google.maps.places.AutocompleteSessionToken();
-    }
-
-    return new Observable(observer => {
-      this.placesService!.getPlacePredictions({
-        input: term,
-        types: ['(regions)'],
-        sessionToken: this.sessionToken
-      }, (predictions, status) => {
-        this.ngZone.run(() => {
-          if (status === google.maps.places.PlacesServiceStatus.OK && predictions) {
-            observer.next(predictions);
-          } else {
-            observer.next([]);
-          }
-          observer.complete();
-        });
-      });
-    });
+  private getPlacePredictions(term: string): Observable<PlaceSuggestion[]> {
+    return term.trim() ? this.places.predictions(term) : of([]);
   }
 
   /**
@@ -535,55 +491,46 @@ export class RecruiterWorkflowRequirement implements OnInit, AfterViewInit, OnDe
     this.interviewLocationInput$.next(term);
   }
 
-  selectInterviewLocation(prediction: google.maps.places.AutocompletePrediction, inputElement: HTMLInputElement): void {
-    const locationName = prediction.description;
-    if (!this.interviewLocationsList.includes(locationName)) {
-      this.interviewLocationsList.push(locationName);
-    }
-
-    // Extract place_id from the prediction for structured location data
-    if (prediction.place_id) {
-      this.selectedPlaceId = prediction.place_id;
-
-      // Use PlacesService to get address_components for city/state
-      const placesService = new google.maps.places.PlacesService(
-        document.createElement('div')
-      );
-      placesService.getDetails(
-        { placeId: prediction.place_id, fields: ['address_components'] },
-        (place, status) => {
-          if (status === google.maps.places.PlacesServiceStatus.OK && place?.address_components) {
-            this.ngZone.run(() => {
-              for (const component of place!.address_components!) {
-                if (component.types.includes('locality') || component.types.includes('administrative_area_level_2')) {
-                  this.selectedCity = component.long_name;
-                }
-                if (component.types.includes('administrative_area_level_1')) {
-                  this.selectedState = component.long_name;
-                }
-              }
-            });
-          }
-        }
-      );
-    }
-
+  selectInterviewLocation(prediction: PlaceSuggestion, inputElement: HTMLInputElement): void {
+    this.addInterviewPlace(prediction.description, prediction.place_id, null, null);
+    // the coordinates come from the place lookup
+    this.places.resolve(prediction).subscribe(entry => {
+      const row = this.interviewLocationsList.find(l => l.placeId === prediction.place_id);
+      if (row) { row.lat = entry.lat; row.lng = entry.lng; }
+    });
     inputElement.value = '';
     this.showInterviewLocationSuggestions = false;
     this.interviewLocationSuggestions = [];
-    this.sessionToken = undefined;
     this.isInterviewLocationInvalid = false;
   }
-  addManualInterviewLocation(event: any): void {
-    const value = event.target.value.trim();
-    if (value && !this.interviewLocationsList.includes(value)) {
-      this.interviewLocationsList.push(value);
-    }
-    this.showInterviewLocationSuggestions = false;
-    event.target.value = '';
-    event.preventDefault();
 
-    this.isInterviewLocationInvalid = false;
+  private addInterviewPlace(address: string, placeId: string | null, lat: number | null, lng: number | null): void {
+    const text = (address || '').trim();
+    if (!text) { return; }
+    const same = (l: { address: string; placeId: string | null }) =>
+      (placeId && l.placeId === placeId) || l.address.toLowerCase() === text.toLowerCase();
+    if (!this.interviewLocationsList.some(same)) {
+      this.interviewLocationsList.push({ address: text, placeId, lat, lng });
+    }
+  }
+
+  // Enter in the box: use Google's best match so the place has an id and coordinates;
+  // if there is none, keep the typed text.
+  addManualInterviewLocation(event: any): void {
+    const input = event.target as HTMLInputElement;
+    const value = input.value.trim();
+    event.preventDefault();
+    if (!value) { return; }
+    this.places.predictions(value).subscribe(list => {
+      if (list.length > 0) {
+        this.selectInterviewLocation(list[0], input);
+      } else {
+        this.addInterviewPlace(value, null, null, null);
+        input.value = '';
+        this.showInterviewLocationSuggestions = false;
+        this.isInterviewLocationInvalid = false;
+      }
+    });
   }
 
   removeInterviewLocation(index: number): void {
@@ -602,8 +549,25 @@ export class RecruiterWorkflowRequirement implements OnInit, AfterViewInit, OnDe
     });
   }
 
+  /** The tab totals come from the server (all pages), not from the rows on this page. */
   getCount(status: string): number {
-    return this.masterRequirements.filter(item => item.status === status).length;
+    const s = this.statisticsData;
+    if (!s) { return 0; }
+    const byTab: { [key: string]: number } = {
+      '': s.total_requirements, 'Active': s.active, 'On-hold': s.on_hold,
+      'Closed': s.hired_closed, 'Deleted': s.deleted
+    };
+    return byTab[status] || 0;
+  }
+
+  selectTab(tab: string): void {
+    this.activeTab = tab;
+    this.isAllSelected = false;
+    this.fetchRequirements(1);
+  }
+
+  onSearchChange(): void {
+    this.searchInput$.next(this.searchQuery);
   }
 
   getActiveFilterChips(): any[] {
@@ -827,11 +791,19 @@ export class RecruiterWorkflowRequirement implements OnInit, AfterViewInit, OnDe
 
 
   ngOnInit() {
-    this.fetchRequirements(); // Fetch the data as soon as page loads
-    this.fetchStatistics();
-    this.fetchAvailableUsers();
-    this.fetchClientList();
     this.isSuperUser = localStorage.getItem('isSuperUser') === 'true';
+    this.fetchRequirements(); // loads the page and the stats once
+    this.fetchClientList();
+    if (this.isSuperUser) { this.fetchAvailableUsers(); }
+    this.subscriptions.add(
+      this.recruiterSearch$.pipe(debounceTime(250), switchMap(term => this.adbService.getRecruiters(term).pipe(catchError(() => of([] as any[]))))).subscribe(users => {
+        this.availableUsers = users;
+        this.filteredUsers = users.filter(u => !this.isSelected(u));
+      })
+    );
+    this.subscriptions.add(
+      this.searchInput$.pipe(debounceTime(400), distinctUntilChanged()).subscribe(() => this.fetchRequirements(1))
+    );
     this.userType = localStorage.getItem('userType') || '';
     this.currentUserId = localStorage.getItem('user_id');
     this.setupLocationAutocomplete();
@@ -923,7 +895,7 @@ export class RecruiterWorkflowRequirement implements OnInit, AfterViewInit, OnDe
     formData.append('status', newStatus);
 
     this.adbService.updateRequirement(item.id, formData).subscribe({
-      next: () => { },
+      next: () => { this.fetchStatistics(); },
       error: (err) => {
         item.status = oldStatus;
         this.triggerAlert('Failed to update status on server.', ['OK']);
@@ -967,7 +939,7 @@ export class RecruiterWorkflowRequirement implements OnInit, AfterViewInit, OnDe
 
     forkJoin(updateRequests).subscribe({
       next: () => {
-        // Optional success message specific to bulk
+        this.fetchStatistics();
         this.bulkStatusSelected = '';
       },
       error: (err) => {
@@ -1006,34 +978,27 @@ export class RecruiterWorkflowRequirement implements OnInit, AfterViewInit, OnDe
   }
 
 
-  // 1. Fetch Users from Backend
-  fetchAvailableUsers() {
-    this.adbService.getAllUsers().subscribe({
-      next: (users: any[]) => {
-        // --- MODIFICATION START: Filter only Recruiters ---
-        // This ensures candidates, clients, or other admins don't show up in the "Assign To" list
-        const onlyRecruiters = users.filter(u => u.user_type === 'recruiter');
+  // 1. Active recruiters from the server (the backend does the searching)
+  private recruiterSearch$ = new Subject<string>();
 
-        this.availableUsers = onlyRecruiters;
-        this.filteredUsers = onlyRecruiters;
-        // --- MODIFICATION END ---
+  fetchAvailableUsers(term: string = '') {
+    this.adbService.getRecruiters(term).subscribe({
+      next: (users: any[]) => {
+        this.availableUsers = users;
+        this.filteredUsers = users.filter(u => !this.isSelected(u));
       },
-      error: (err) => console.error('Failed to load users', err)
+      error: (err) => {
+        this.availableUsers = [];
+        this.filteredUsers = [];
+        this.triggerAlert('The list of recruiters could not be loaded. Please try again.', ['OK']);
+      }
     });
   }
-  // 2. Filter Users based on input
 
+  // 2. Search as the user types (first name, last name, e-mail or full name)
   filterUsers() {
-    if (!this.userSearchText) {
-      this.filteredUsers = this.availableUsers.filter(u => !this.isSelected(u));
-    } else {
-      const term = this.userSearchText.toLowerCase();
-      this.filteredUsers = this.availableUsers.filter(u =>
-        (u.first_name.toLowerCase().includes(term) || u.email.toLowerCase().includes(term)) &&
-        !this.isSelected(u)
-      );
-    }
     this.isUserDropdownOpen = true;
+    this.recruiterSearch$.next(this.userSearchText || '');
   }
 
   // 3. Helper: Check if user is already selected
@@ -1046,11 +1011,13 @@ export class RecruiterWorkflowRequirement implements OnInit, AfterViewInit, OnDe
     this.selectedAssignees.push(user);
     this.userSearchText = ''; // Clear input
     this.isUserDropdownOpen = false;
+    this.filteredUsers = this.availableUsers.filter(u => !this.isSelected(u));
   }
 
   // 5. Remove a User
   removeUser(index: number) {
     this.selectedAssignees.splice(index, 1);
+    this.filteredUsers = this.availableUsers.filter(u => !this.isSelected(u));
   }
 
   // 6. Close dropdown if clicked outside (Optional, simplistic version)
@@ -1318,18 +1285,86 @@ export class RecruiterWorkflowRequirement implements OnInit, AfterViewInit, OnDe
 
   // --- 🟢 NEW: SKILLS CHIPS LOGIC ---
 
-  // Add skill on Enter key
-  addSkill(event: any) {
-    const input = event.target;
-    const value = (input.value || '').trim();
+  /** Same skill whatever the case, spacing or punctuation ("Node.js" = "node js"). */
+  private skillKey(name: string): string {
+    return (name || '').toLowerCase().replace(/[^a-z0-9+#]/g, '');
+  }
 
-    if (value) {
-      // Prevent duplicates (Case insensitive check optionally)
-      if (!this.skills.some(s => s.toLowerCase() === value.toLowerCase())) {
-        this.skills.push(value);
-      }
-      input.value = ''; // Clear input
+  private hasSkill(name: string): boolean {
+    const key = this.skillKey(name);
+    return this.skills.some(s => this.skillKey(s) === key);
+  }
+
+  /** Typing in the skill box: fetch matches from the master list (debounced). */
+  onSkillInput(event: Event): void {
+    const term = (event.target as HTMLInputElement).value;
+    this.skillTerm = term.trim();
+    this.activeSkillIndex = -1;
+    if (!this.skillTerm) {
+      this.closeSkillDropdown();
+      return;
     }
+    this.showSkillDropdown = true;
+    this.skillInput$.next(this.skillTerm);
+  }
+
+  /** What the dropdown lists, in order: matches, then "did you mean", then the Add row. */
+  get skillOptions(): { name: string; kind: 'match' | 'suggest' | 'add' }[] {
+    const out: { name: string; kind: 'match' | 'suggest' | 'add' }[] = [];
+    for (const r of this.skillResults) {
+      if (!this.hasSkill(r.name)) { out.push({ name: r.name, kind: 'match' }); }
+    }
+    for (const r of this.skillDidYouMean) {
+      if (!this.hasSkill(r.name)) { out.push({ name: r.name, kind: 'suggest' }); }
+    }
+    if (this.skillCanAdd && this.skillTerm && !this.hasSkill(this.skillTerm)) {
+      out.push({ name: this.skillTerm, kind: 'add' });
+    }
+    return out;
+  }
+
+  onSkillKey(event: KeyboardEvent, input: HTMLInputElement): void {
+    const options = this.skillOptions;
+    if (event.key === 'ArrowDown' && options.length) {
+      event.preventDefault();
+      this.activeSkillIndex = (this.activeSkillIndex + 1) % options.length;
+    } else if (event.key === 'ArrowUp' && options.length) {
+      event.preventDefault();
+      this.activeSkillIndex = (this.activeSkillIndex - 1 + options.length) % options.length;
+    } else if (event.key === 'Escape') {
+      this.closeSkillDropdown();
+    } else if (event.key === 'Enter') {
+      event.preventDefault();
+      const picked = this.activeSkillIndex >= 0 ? options[this.activeSkillIndex] : null;
+      if (picked) { this.pickSkill(picked.name, input); return; }
+      const typed = (input.value || '').trim();
+      if (!typed) { return; }
+      // An exact match in the list is that skill; anything else is accepted as a new skill.
+      const exact = this.skillResults.find(r => this.skillKey(r.name) === this.skillKey(typed));
+      this.pickSkill(exact ? exact.name : typed, input);
+    }
+  }
+
+  pickSkill(name: string, input: HTMLInputElement): void {
+    const value = (name || '').trim();
+    if (value && !this.hasSkill(value)) { this.skills.push(value); }
+    input.value = '';
+    this.skillTerm = '';
+    this.closeSkillDropdown();
+    input.focus();
+  }
+
+  closeSkillDropdown(): void {
+    this.showSkillDropdown = false;
+    this.skillResults = [];
+    this.skillDidYouMean = [];
+    this.skillCanAdd = false;
+    this.activeSkillIndex = -1;
+  }
+
+  /** Close after a click on an option had its chance to run (mousedown on an option keeps focus). */
+  onSkillBlur(): void {
+    setTimeout(() => this.closeSkillDropdown(), 150);
   }
 
   // Remove skill on 'x' click
@@ -1347,92 +1382,36 @@ export class RecruiterWorkflowRequirement implements OnInit, AfterViewInit, OnDe
     this.locationChipInput$.next(term);
   }
 
-  selectLocationChip(prediction: google.maps.places.AutocompletePrediction, inputElement: HTMLInputElement): void {
-    if (prediction.place_id) {
-      const placesService = new google.maps.places.PlacesService(
-        document.createElement('div')
-      );
-      placesService.getDetails(
-        { placeId: prediction.place_id, fields: ['address_components', 'name', 'geometry'] },
-        (place, status) => {
-          if (status === google.maps.places.PlacesServiceStatus.OK && place?.address_components) {
-            this.ngZone.run(() => {
-              let area = '';
-              let city = '';
-              let district = '';
-              let state = '';
-
-              for (const component of place.address_components!) {
-                if (component.types.includes('sublocality') || component.types.includes('neighborhood')) {
-                  if (!area) area = component.long_name;
-                } else if (component.types.includes('locality')) {
-                  city = component.long_name;
-                } else if (component.types.includes('administrative_area_level_3') && !district) {
-                  district = component.long_name;
-                } else if (component.types.includes('administrative_area_level_2') && !district) {
-                  district = component.long_name;
-                } else if (component.types.includes('administrative_area_level_1')) {
-                  state = component.long_name;
-                }
-              }
-
-              // Fallback if city is missing, use main text from prediction
-              if (!city) city = prediction.structured_formatting?.main_text || '';
-
-              const formattedLocation = [area, city, district, state].filter(Boolean).join(', ');
-              const lat = place.geometry?.location?.lat() || null;
-              const lng = place.geometry?.location?.lng() || null;
-              const locationName = formattedLocation || prediction.description;
-
-              if (!this.locations.some((l: any) => l.name === locationName)) {
-                this.locations.push({ name: locationName, lat, lng });
-              }
-
-              inputElement.value = '';
-              this.showLocationChipSuggestions = false;
-              this.locationChipSuggestions = [];
-              this.sessionToken = undefined;
-            });
-          }
-        }
-      );
-    } else {
-      if (!this.locations.some((l: any) => l.name === prediction.description)) {
-        this.locations.push({ name: prediction.description, lat: null, lng: null });
+  selectLocationChip(prediction: PlaceSuggestion, inputElement: HTMLInputElement): void {
+    this.places.resolve(prediction).subscribe(entry => {
+      const name = entry.name || prediction.description;
+      if (!this.locations.some((l: any) => (l.name || '').toLowerCase() === name.toLowerCase())) {
+        this.locations.push({ name, lat: entry.lat, lng: entry.lng, placeId: entry.placeId || prediction.place_id });
       }
-      inputElement.value = '';
-      this.showLocationChipSuggestions = false;
-      this.locationChipSuggestions = [];
-      this.sessionToken = undefined;
-    }
+    });
+    inputElement.value = '';
+    this.showLocationChipSuggestions = false;
+    this.locationChipSuggestions = [];
   }
 
-  // 🟢 NEW: Add Location chip (manual enter) - Force Resolution via Google Places
+  // Enter in the box: use Google's best match so the place has an id and coordinates;
+  // if there is none, keep the typed text.
   addLocation(event: any) {
     const input = event.target;
     const value = (input.value || '').trim();
     if (!value) return;
 
-    // Force-resolve the manual text via Google Places Autocomplete
-    this.initSessionToken();
-    this.placesService!.getPlacePredictions(
-      { input: value, types: ['(regions)'], sessionToken: this.sessionToken },
-      (predictions: google.maps.places.AutocompletePrediction[] | null, status: google.maps.places.PlacesServiceStatus) => {
-        this.ngZone.run(() => {
-          if (status === google.maps.places.PlacesServiceStatus.OK && predictions && predictions.length > 0) {
-            // Auto-select the first (best) match
-            this.selectLocationChip(predictions[0], input);
-          } else {
-            // Could not resolve - add as plain text with no coordinates
-            if (!this.locations.some((l: any) => (l.name || '').toLowerCase() === value.toLowerCase())) {
-              this.locations.push({ name: value, lat: null, lng: null });
-            }
-            input.value = '';
-            this.showLocationChipSuggestions = false;
-          }
-        });
+    this.places.predictions(value).subscribe(list => {
+      if (list.length > 0) {
+        this.selectLocationChip(list[0], input);
+      } else {
+        if (!this.locations.some((l: any) => (l.name || '').toLowerCase() === value.toLowerCase())) {
+          this.locations.push({ name: value, lat: null, lng: null });
+        }
+        input.value = '';
+        this.showLocationChipSuggestions = false;
       }
-    );
+    });
   }
 
   // 🟢 NEW: Remove Location chip
@@ -1445,10 +1424,10 @@ export class RecruiterWorkflowRequirement implements OnInit, AfterViewInit, OnDe
     // PERMISSION CHECK: Super User OR Assigned User OR Creator
     const canEdit = this.isSuperUser ||
       this.isAssignedToRequirement(item) ||
-      this.isCreatorOfRequirement(item);
+      (this.isCreatorOfRequirement(item) && (item.assigned_users || []).length === 0);
 
     if (!canEdit) {
-      this.triggerAlert("Access Denied: Only assigned users or the creator can edit this requirement.", ['OK']);
+      this.triggerAlert("You cannot edit this requirement. Only the recruiters it is assigned to can edit it.", ['OK']);
       return;
     }
 
@@ -1481,9 +1460,14 @@ export class RecruiterWorkflowRequirement implements OnInit, AfterViewInit, OnDe
       this.locations = [];
     }
 
-    this.interviewLocationsList = item.interview_location
-      ? item.interview_location.split(',').map((s: string) => s.trim()).filter(Boolean)
-      : [];
+    // each place stays one item (never split on commas)
+    this.interviewLocationsList = (item.interview_locations || []).length > 0
+      ? item.interview_locations.map((p: any) => ({
+          address: p.address, placeId: p.place_id || null,
+          lat: p.latitude != null ? Number(p.latitude) : null,
+          lng: p.longitude != null ? Number(p.longitude) : null
+        }))
+      : (item.interview_location ? [{ address: item.interview_location, placeId: null, lat: null, lng: null }] : []);
     this.interviewDate = item.interview_date;
     this.existingFileUrl = item.file_attachment;
 
@@ -1564,8 +1548,10 @@ export class RecruiterWorkflowRequirement implements OnInit, AfterViewInit, OnDe
       return;
     }
 
-    const msg = `Are you sure you want to delete ${selectedItems.length} selected requirement(s)?`;
-    this.triggerAlert(msg, ['Yes', 'Cancel'], 'deleteBulk');
+    const msg = selectedItems.length === 1
+      ? 'Do you want to delete the selected requirement? It moves to the Deleted tab and can be restored.'
+      : `Do you want to delete the ${selectedItems.length} selected requirements? They move to the Deleted tab and can be restored.`;
+    this.triggerAlert(msg, ['Delete', 'Cancel'], 'deleteBulk');
   }
 
   // 3. DELETE FROM UI FUNCTIONALITY
@@ -1573,8 +1559,8 @@ export class RecruiterWorkflowRequirement implements OnInit, AfterViewInit, OnDe
   deleteCardFromUi(index: number) {
     this.pendingDeleteIndex = index;
     this.triggerAlert(
-      'Are you sure you want to delete this requirement permanently?',
-      ['Yes', 'Cancel'],
+      'Do you want to delete this requirement? It moves to the Deleted tab and can be restored.',
+      ['Delete', 'Cancel'],
       'deleteSingle'
     );
   }
@@ -1724,7 +1710,9 @@ export class RecruiterWorkflowRequirement implements OnInit, AfterViewInit, OnDe
       formData.append('sub_client_name', this.subClientName || '');
     }
     formData.append('job_role', this.jobRole);
-    formData.append('source', 'External');
+    if (!this.isEditMode) {
+      formData.append('source', 'External');
+    }
     formData.append('total_experience_min', (this.experience.totalMin || 0).toString());
     formData.append('total_experience_max', (this.experience.totalMax || 0).toString());
     formData.append('relevant_experience_min', (this.experience.relevantMin || 0).toString());
@@ -1735,7 +1723,9 @@ export class RecruiterWorkflowRequirement implements OnInit, AfterViewInit, OnDe
     formData.append('gender', this.selectedGender || '');
     // Append the new field
     formData.append('create_assessment', this.createAssessment);
-    formData.append('interview_location', this.interviewLocationsList.join(', '));
+    formData.append('interview_locations', JSON.stringify(this.interviewLocationsList.map(l => ({
+      address: l.address, placeId: l.placeId, lat: l.lat, lng: l.lng
+    }))));
     if (this.interviewDate) {
       formData.append('interview_date', this.interviewDate);
     }
@@ -1773,6 +1763,7 @@ export class RecruiterWorkflowRequirement implements OnInit, AfterViewInit, OnDe
         spoc_name: d.spoc,
         email: d.email,
         phone_number: d.phone,
+        place_id: d.place_id || null,
         vacancies: parseInt(d.vacancies, 10) || null
       }));
     if (validLocationDetails.length > 0) {
@@ -1884,7 +1875,7 @@ export class RecruiterWorkflowRequirement implements OnInit, AfterViewInit, OnDe
     // Also refresh statistics when fetching requirements
     this.fetchStatistics();
 
-    this.adbService.getRequirements(page).pipe(
+    this.adbService.getRequirements(page, this.activeTab, this.searchQuery).pipe(
       finalize(() => {
         this.isLoading = false;
       })
@@ -1893,13 +1884,12 @@ export class RecruiterWorkflowRequirement implements OnInit, AfterViewInit, OnDe
         try {
           // Handle paginated response from DRF
           const data = response.results || response;
-          this.totalCount = response.count || data.length;
-          this.totalPages = Math.ceil(this.totalCount / 30);
+          this.totalCount = response.count ?? data.length;
+          this.totalPages = Math.max(1, Math.ceil(this.totalCount / 30));
           this.nextPageUrl = response.next;
           this.prevPageUrl = response.previous;
 
           const processedData = data
-            .filter((item: any) => item.status !== 'draft' && item.status !== 'processing' && item.status !== 'final' && item.status !== 'pause')
             .map((item: any) => ({
               ...item,
               selected: false,
@@ -1931,10 +1921,12 @@ export class RecruiterWorkflowRequirement implements OnInit, AfterViewInit, OnDe
 
   clearFilters(): void {
     this.filterForm.reset({ client_name: '', location: '', description: '', ctc: '', role: '' });
+    const hadSearch = !!this.searchQuery;
     this.searchQuery = '';
     this.bulkStatusSelected = '';
     this.applyFiltersAndSort();
     this.isFilterPanelVisible = false;
+    if (hadSearch) { this.fetchRequirements(1); }
   }
 
   applyFiltersFromPanel(): void {
@@ -1946,25 +1938,6 @@ export class RecruiterWorkflowRequirement implements OnInit, AfterViewInit, OnDe
   applyFiltersAndSort(): void {
     let data = [...this.masterRequirements]; // Start with full list
     const filters = this.filterForm.value;
-
-    // Filter by Tab (Bulk Status)
-    if (this.bulkStatusSelected) {
-      data = data.filter(item => item.status === this.bulkStatusSelected);
-    }
-
-    // Filter by Search Query
-    if (this.searchQuery) {
-      const terms = this.searchQuery.toLowerCase().split(/[\s,]+/).filter(t => t.trim().length > 0);
-      data = data.filter(item => {
-        return terms.every(term => 
-          (item.job_role && item.job_role.toLowerCase().includes(term)) ||
-          (item.client_name && item.client_name.toLowerCase().includes(term)) ||
-          (item.job_description && item.job_description.toLowerCase().includes(term)) ||
-          (item.skills && Array.isArray(item.skills) && item.skills.some((s: string) => s.toLowerCase().includes(term))) ||
-          (item.skills && typeof item.skills === 'string' && item.skills.toLowerCase().includes(term))
-        );
-      });
-    }
 
     // Filter by Client Name (SAFE VERSION)
     if (filters.client_name) {
@@ -2057,7 +2030,7 @@ export class RecruiterWorkflowRequirement implements OnInit, AfterViewInit, OnDe
     const btn = button.toLowerCase();
 
     // HANDLE "YES" ACTIONS
-    if (btn === 'yes') {
+    if (btn === 'yes' || btn === 'delete') {
       if (this.pendingAction === 'deleteSingle' && this.pendingDeleteIndex !== null) {
         this.executeSingleDelete(this.pendingDeleteIndex);
       }
@@ -2080,40 +2053,48 @@ export class RecruiterWorkflowRequirement implements OnInit, AfterViewInit, OnDe
     const itemToDelete = this.requirementsList[index];
     this.adbService.deleteRequirement(itemToDelete.id).subscribe({
       next: () => {
-        this.triggerAlert('Requirement deleted successfully.', ['OK']);
-        if (this.requirementsList.length === 1 && this.currentPage > 1) {
-          this.fetchRequirements(this.currentPage - 1);
-        } else {
-          this.fetchRequirements(this.currentPage);
-        }
+        this.triggerAlert('Requirement deleted. You can find it in the Deleted tab.', ['OK']);
+        this.reloadAfterRemoving(1);
       },
-      error: (err) => {
-        console.error(err);
-        this.triggerAlert('Failed to delete requirement.', ['OK']);
-      }
+      error: (err) => this.triggerAlert(this.parseErrorResponse(err), ['OK'])
     });
   }
 
-  // Logic for Bulk Delete (Called by Alert)
+  // Logic for Bulk Delete (Called by Alert): every selected row is tried, none stops the others
   executeBulkDelete() {
     const selectedItems = this.requirementsList.filter(item => item.selected);
-    const deleteRequests = selectedItems.map(item => this.adbService.deleteRequirement(item.id));
+    const requests = selectedItems.map(item =>
+      this.adbService.deleteRequirement(item.id).pipe(
+        map(() => true),
+        catchError(() => of(false))
+      )
+    );
 
-    forkJoin(deleteRequests).subscribe({
-      next: () => {
-        this.isAllSelected = false;
-        this.triggerAlert('Selected requirements deleted successfully.', ['OK']);
-        if (this.requirementsList.length === selectedItems.length && this.currentPage > 1) {
-          this.fetchRequirements(this.currentPage - 1);
-        } else {
-          this.fetchRequirements(this.currentPage);
-        }
-      },
-      error: (err) => {
-        console.error(err);
-        this.triggerAlert('An error occurred while deleting.', ['OK']);
-        this.fetchRequirements(this.currentPage);
+    forkJoin(requests).subscribe(results => {
+      const done = results.filter(Boolean).length;
+      this.isAllSelected = false;
+      if (done === selectedItems.length) {
+        this.triggerAlert(`${done} requirement(s) deleted. You can find them in the Deleted tab.`, ['OK']);
+      } else {
+        this.triggerAlert(`${done} of ${selectedItems.length} requirements were deleted. The rest could not be deleted. Please try again.`, ['OK']);
       }
+      this.reloadAfterRemoving(done);
+    });
+  }
+
+  private reloadAfterRemoving(count: number): void {
+    const onlyThoseOnPage = this.requirementsList.length <= count;
+    this.fetchRequirements(onlyThoseOnPage && this.currentPage > 1 ? this.currentPage - 1 : this.currentPage);
+  }
+
+  // Deleted tab: bring a requirement back (it returns as On-hold)
+  restoreRequirement(item: any): void {
+    this.adbService.restoreRequirement(item.id).subscribe({
+      next: () => {
+        this.triggerAlert('Requirement restored. It is On-hold until you set it to Active.', ['OK']);
+        this.reloadAfterRemoving(1);
+      },
+      error: (err) => this.triggerAlert(this.parseErrorResponse(err), ['OK'])
     });
   }
 

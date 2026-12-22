@@ -259,6 +259,103 @@ export class RecruiterSuperAdminAnalyticalModuleComponent implements OnInit, Aft
     this.loadPlatformSettings(); // Load placement cooldown
   }
 
+  // ---------------- Skills tab: review skills users typed, fix duplicates ----------------
+  skillView: 'review' | 'hidden' = 'review';
+  skillSearch = '';
+  skillPage = 1;
+  skillTotal = 0;
+  skillPageSize = 30;
+  skillRows: any[] = [];
+  skillDuplicates: any[] = [];
+  skillMerges: any[] = [];
+  skillsBusy = false;
+  skillsMessage = '';
+
+  private skillsUrl(path: string = ''): string {
+    return `${this.baseUrl}api/super-admin/skills/${path}`;
+  }
+
+  private skillsError(err: any): string {
+    return (err && err.error && (err.error.error || err.error.detail)) || 'Something went wrong. Please try again.';
+  }
+
+  loadSkillsTab(): void {
+    this.loadSkills();
+    this.loadSkillDuplicates();
+    this.loadSkillMerges();
+  }
+
+  setSkillView(view: 'review' | 'hidden'): void {
+    this.skillView = view;
+    this.skillPage = 1;
+    this.loadSkills();
+  }
+
+  loadSkills(): void {
+    const params = `?view=${this.skillView}&page=${this.skillPage}&search=${encodeURIComponent(this.skillSearch.trim())}`;
+    this.http.get<any>(this.skillsUrl() + params).subscribe({
+      next: res => { this.skillRows = res.results || []; this.skillTotal = res.count || 0; this.cdr.detectChanges(); },
+      error: err => { this.skillsMessage = this.skillsError(err); this.cdr.detectChanges(); }
+    });
+  }
+
+  loadSkillDuplicates(): void {
+    this.http.get<any[]>(this.skillsUrl('duplicates/')).subscribe({
+      next: res => { this.skillDuplicates = res || []; this.cdr.detectChanges(); },
+      error: () => { this.skillDuplicates = []; }
+    });
+  }
+
+  loadSkillMerges(): void {
+    this.http.get<any[]>(this.skillsUrl('merges/')).subscribe({
+      next: res => { this.skillMerges = res || []; this.cdr.detectChanges(); },
+      error: () => { this.skillMerges = []; }
+    });
+  }
+
+  get skillPages(): number { return Math.max(1, Math.ceil(this.skillTotal / this.skillPageSize)); }
+
+  skillGoToPage(page: number): void {
+    if (page < 1 || page > this.skillPages) { return; }
+    this.skillPage = page;
+    this.loadSkills();
+  }
+
+  private skillAction(request: Observable<any>, done: string): void {
+    this.skillsBusy = true;
+    this.skillsMessage = '';
+    request.subscribe({
+      next: () => { this.skillsBusy = false; this.skillsMessage = done; this.loadSkillsTab(); },
+      error: err => { this.skillsBusy = false; this.skillsMessage = this.skillsError(err); this.cdr.detectChanges(); }
+    });
+  }
+
+  hideSkill(row: any): void {
+    this.skillAction(this.http.post(this.skillsUrl(`${row.id}/hide/`), {}), `"${row.name}" is hidden from the skill list.`);
+  }
+
+  unhideSkill(row: any): void {
+    this.skillAction(this.http.post(this.skillsUrl(`${row.id}/unhide/`), {}), `"${row.name}" is back in the skill list.`);
+  }
+
+  mergeSkills(from: any, into: any): void {
+    if (!confirm(`Merge "${from.name}" into "${into.name}"? Every requirement using "${from.name}" will use "${into.name}". You can undo this.`)) { return; }
+    this.skillAction(this.http.post(this.skillsUrl('merge/'), { from_id: from.id, to_id: into.id }), `"${from.name}" was merged into "${into.name}".`);
+  }
+
+  removeUnusedSkills(): void {
+    if (!confirm('Hide every skill users added that no requirement uses and that is at least 7 days old? They come back by themselves if someone types them again.')) { return; }
+    this.skillsBusy = true;
+    this.http.post<any>(this.skillsUrl('remove-unused/'), {}).subscribe({
+      next: res => { this.skillsBusy = false; this.skillsMessage = `${res.hidden} unused skills were hidden.`; this.loadSkillsTab(); },
+      error: err => { this.skillsBusy = false; this.skillsMessage = this.skillsError(err); this.cdr.detectChanges(); }
+    });
+  }
+
+  undoSkillMerge(merge: any): void {
+    this.skillAction(this.http.post(this.skillsUrl(`merges/${merge.id}/undo/`), {}), `The merge of "${merge.from}" was undone.`);
+  }
+
   setActiveTab(tabName: string) {
     this.activeTab = tabName;
     if (tabName !== 'insights' && this.route.snapshot.queryParamMap.get('view')) {
@@ -268,6 +365,8 @@ export class RecruiterSuperAdminAnalyticalModuleComponent implements OnInit, Aft
       if (!this.userList || this.userList.length === 0) {
         this.fetchUsers();
       }
+    } else if (tabName === 'skills') {
+      this.loadSkillsTab();
     } else if (tabName === 'settings') {
       this.loadPlatformSettings();
     } else if (tabName === 'reports') {
