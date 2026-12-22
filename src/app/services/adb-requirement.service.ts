@@ -28,10 +28,15 @@ export class AdbRequirementService {
 
   // Add this method to fetch the list
   /** One page of 30. `status` is a tab (Active, On-hold, Closed, Deleted); empty means all. */
-  getRequirements(page: number = 1, status: string = '', search: string = ''): Observable<any> {
+  getRequirements(page: number = 1, status: string = '', search: string = '',
+                  filters: { [key: string]: string } = {}, sort: string = ''): Observable<any> {
     let params = new HttpParams().set('page', String(page));
     if (status) { params = params.set('status', status); }
     if (search.trim()) { params = params.set('search', search.trim()); }
+    for (const [key, value] of Object.entries(filters)) {
+      if ((value || '').trim()) { params = params.set(key, value.trim()); }
+    }
+    if (sort && sort !== 'none') { params = params.set('sort', sort); }
     return this.http.get(this.apiUrl, { params });
   }
 
@@ -45,6 +50,11 @@ export class AdbRequirementService {
   /** Skills for the Mandatory Skills dropdown: matches, "can be added", and "did you mean" suggestions. */
   searchSkills(q: string): Observable<{ results: { id: number; name: string; category: string | null }[]; can_add: boolean; did_you_mean: { id: number; name: string }[] }> {
     return this.http.get<any>(`${this.apiUrl}skills/`, { params: new HttpParams().set('q', q.trim()) });
+  }
+
+  /** A short-lived link to the job description file. */
+  getRequirementFile(id: number): Observable<{ url: string; name: string }> {
+    return this.http.get<{ url: string; name: string }>(`${this.apiUrl}${id}/file/`);
   }
 
   restoreRequirement(id: number): Observable<any> {

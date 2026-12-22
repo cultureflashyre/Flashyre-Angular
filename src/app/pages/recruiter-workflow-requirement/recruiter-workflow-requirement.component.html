@@ -1,4 +1,4 @@
-<app-alert-message *ngIf="showAlert" [message]="alertMessage" [buttons]="alertButtons"
+<app-alert-message role="alertdialog" aria-live="assertive" *ngIf="showAlert" [message]="alertMessage" [buttons]="alertButtons"
   (buttonClicked)="onAlertButtonClick($event)" (close)="closeAlert()">
 </app-alert-message>
 
@@ -113,7 +113,7 @@
             
             <div class="search">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-              <input type="text" placeholder="Search client, role, skills..." [(ngModel)]="searchQuery" (ngModelChange)="onSearchChange()" />
+              <input aria-label="Search client, role, skills..." type="text" placeholder="Search client, role, skills..." [(ngModel)]="searchQuery" (ngModelChange)="onSearchChange()" />
             </div>
             
             <div style="position: relative;">
@@ -180,12 +180,17 @@
           <span class="af-label">Active filters:</span>
           <span class="af-chip" *ngFor="let chip of getActiveFilterChips()">
             {{ chip.label }}: <strong>{{ chip.value }}</strong>
-            <button class="x" (click)="removeFilterChip(chip.key)" style="background: none; border: none; cursor: pointer; color: var(--ink-3); margin-left: 2px;">×</button>
+            <button class="x" aria-label="Remove filter" (click)="removeFilterChip(chip.key)" style="background: none; border: none; cursor: pointer; color: var(--ink-3); margin-left: 2px;">×</button>
           </span>
         </div>
 
         <div class="results-bar">
           <div class="results-text">Showing <strong>{{ requirementsList.length }}</strong> of <strong>{{ totalCount }}</strong> requirements</div>
+        </div>
+
+        <div *ngIf="loadError" class="load-error" role="alert">
+          <span>{{ loadError }}</span>
+          <button type="button" class="btn" (click)="fetchRequirements(failedPage)">Try again</button>
         </div>
 
         <ng-container *ngIf="masterRequirements.length > 0">
@@ -195,7 +200,7 @@
                  <thead>
                    <tr>
                      <th class="col-check">
-                       <input *ngIf="isSuperUser && activeTab !== 'Deleted'" type="checkbox" class="checkbox" [(ngModel)]="isAllSelected" (change)="toggleSelectAll()" />
+                       <input aria-label="Select all" *ngIf="isSuperUser && activeTab !== 'Deleted'" type="checkbox" class="checkbox" [(ngModel)]="isAllSelected" (change)="toggleSelectAll()" />
                      </th>
                      <th class="col-role">Role &amp; Client</th>
                      <th class="col-meta">Experience &amp; Salary</th>
@@ -209,13 +214,13 @@
                  <tbody>
                    <tr *ngFor="let item of requirementsList; let i = index; trackBy: trackByRequirement">
                      <td class="col-check" data-label="">
-                       <input *ngIf="isSuperUser && activeTab !== 'Deleted'" type="checkbox" class="checkbox" [(ngModel)]="item.selected" (change)="checkIfAllSelected()" />
+                       <input aria-label="Select requirement" *ngIf="isSuperUser && activeTab !== 'Deleted'" type="checkbox" class="checkbox" [(ngModel)]="item.selected" (change)="checkIfAllSelected()" />
                      </td>
                      <td data-label="Role & Client">
                        <div class="req-id">
                          <div class="req-av">{{ (item.job_role ? item.job_role.substring(0,2) : '') | uppercase }}</div>
                          <div>
-                           <div class="req-role-name" (click)="openRequirementDetails(item)" title="View Requirement Details">{{ item.job_role }}</div>
+                           <div class="req-role-name" tabindex="0" role="button" (keydown.enter)="openRequirementDetails(item)" (click)="openRequirementDetails(item)" title="View Requirement Details">{{ item.job_role }}</div>
                            <div class="req-client">{{ item.client_name }} <span *ngIf="item.sub_client_name">· {{ item.sub_client_name }}</span></div>
                            <div class="req-uploaded-by" *ngIf="item.created_by_details" style="font-size: 11px; color: var(--ink-3); margin-top: 2px;">
                              Uploaded by: {{ item.created_by_details.first_name }} {{ item.created_by_details.last_name }}
@@ -236,7 +241,7 @@
                      <td data-label="Location">
                        <div class="meta-row">
                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
-                         {{ item.interview_location }}
+                         {{ displayLocation(item) || '—' }}
                        </div>
                      </td>
                      <td data-label="Skills">
@@ -258,11 +263,11 @@
                            'status-active': item.status === 'Active' || !item.status,
                            'status-on-hold': item.status === 'On-hold',
                            'status-closed': item.status === 'Closed' || item.status === 'Deleted'
-                         }" (click)="item.status !== 'Deleted' && toggleStatusPopover(item, $event)">
+                         }" tabindex="0" role="button" [attr.aria-expanded]="!!item.showStatusDropdown" (keydown.enter)="item.status !== 'Deleted' && toggleStatusPopover(item, $event)" (click)="item.status !== 'Deleted' && toggleStatusPopover(item, $event)">
                            <span class="dot"></span>{{ item.status || 'Active' }}<span class="arrow">▼</span>
                          </div>
                          <ul class="status-popover" *ngIf="item.showStatusDropdown">
-                           <li *ngFor="let opt of statusOptions" (click)="updateSingleStatus(item, opt.label, $event)" [class.selected]="item.status === opt.label">
+                           <li *ngFor="let opt of statusOptions" tabindex="0" role="button" (keydown.enter)="updateSingleStatus(item, opt.label, $event)" (click)="updateSingleStatus(item, opt.label, $event)" [class.selected]="item.status === opt.label">
                              <span class="opt-dot" [style.background-color]="opt.color"></span>{{ opt.label }}
                            </li>
                          </ul>
@@ -273,7 +278,7 @@
                          <button *ngIf="item.status === 'Deleted'" class="ats-btn" (click)="restoreRequirement(item)" title="Restore this requirement">
                            Restore
                          </button>
-                         <button class="ats-btn" (click)="navigateToAts(item.id)" title="Go to ATS">
+                         <button *ngIf="item.status !== 'Deleted'" class="ats-btn" (click)="navigateToAts(item.id)" title="Go to ATS">
                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
                            ATS
                          </button>
@@ -321,7 +326,12 @@
         </ng-container>
 
         <!-- No Data Template -->
-        <div *ngIf="masterRequirements.length === 0 && !isLoading" class="empty">
+        <div *ngIf="masterRequirements.length === 0 && !isLoading && !loadError && hasActiveFilters" class="empty">
+          <h3>No Matches Found</h3>
+          <p>No requirements match your current filter criteria.</p>
+          <button (click)="clearFilters()" class="btn" style="margin-top: 16px;">Clear Filters</button>
+        </div>
+        <div *ngIf="masterRequirements.length === 0 && !isLoading && !loadError && !hasActiveFilters" class="empty">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg>
           <h3>No Job Requirements Found</h3>
           <p>Get started by adding a new requirement.</p>
@@ -336,7 +346,7 @@
      FORM MODAL
      ==================================================================== -->
 <div class="form-overlay" [ngClass]="{'open': isFormVisible}">
-  <div class="form-card" *ngIf="isFormVisible">
+  <div class="form-card" *ngIf="isFormVisible" role="dialog" aria-modal="true" aria-label="Job requirement form">
 
     <!-- HEADER -->
     <div class="form-header">
@@ -363,7 +373,7 @@
           Source Document
         </div>
 
-        <div class="dropzone">
+        <div class="dropzone" (dragover)="$event.preventDefault()" (drop)="onFileDrop($event)">
           <div class="dropzone-icon">
             <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M12 18v-6"/><path d="M9 15h6"/></svg>
           </div>
@@ -377,6 +387,7 @@
             <span class="check"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg></span>
             <span>Uploaded</span>
           </div>
+          <button type="button" class="dropzone-btn" *ngIf="isEditMode && existingFileUrl && !selectedFile && userType !== 'client'" (click)="downloadJd($any(currentRequirementId))">Download</button>
           <input type="file" id="file-upload-input" (change)="onFileSelected($event)" accept=".pdf,.doc,.docx,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" style="display: none" />
           <button type="button" class="dropzone-btn" onclick="document.getElementById('file-upload-input').click()">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/></svg>
@@ -395,7 +406,7 @@
         <div class="form-grid-2">
           <div class="field" *ngIf="userType !== 'client'">
             <label>Client <span class="req">*</span></label>
-            <select class="form-select" [(ngModel)]="clientName" (change)="onClientChange()" (ngModelChange)="isClientNameInvalid = false" [ngClass]="{'invalid': isClientNameInvalid}">
+            <select aria-label="Client" class="form-select" [(ngModel)]="clientName" (change)="onClientChange()" (ngModelChange)="isClientNameInvalid = false" [ngClass]="{'invalid': isClientNameInvalid}">
               <option value="" disabled selected class="placeholder">Select Client Name</option>
               <option *ngFor="let c of clientList" [value]="c.client_name">{{ c.client_name }}</option>
             </select>
@@ -404,7 +415,7 @@
           </div>
           <div class="field" *ngIf="userType !== 'client'">
             <label>Sub-Client</label>
-            <select class="form-select" [(ngModel)]="subClientName">
+            <select aria-label="Sub-Client" class="form-select" [(ngModel)]="subClientName">
               <option value="" selected class="placeholder">Select Sub Client</option>
               <option *ngFor="let sc of availableSubClients" [value]="sc">{{ sc }}</option>
             </select>
@@ -416,14 +427,14 @@
         <div class="form-grid-2">
           <div class="field">
             <label>Job Role <span class="req">*</span></label>
-            <input type="text" class="form-input" placeholder="e.g. Senior Software Engineer" [(ngModel)]="jobRole" (input)="validateJobRoleInput($event)" [ngClass]="{'invalid': isJobRoleInvalid || isJobRoleNumericOnly}" />
+            <input aria-label="Job Role" type="text" class="form-input" placeholder="e.g. Senior Software Engineer" [(ngModel)]="jobRole" (input)="validateJobRoleInput($event)" [ngClass]="{'invalid': isJobRoleInvalid || isJobRoleNumericOnly}" />
             <div class="hint" *ngIf="isJobRoleInvalid" style="color:var(--bad)">Job Role is required.</div>
             <div class="hint" *ngIf="isJobRoleNumericOnly" style="color:var(--bad)">Job Role cannot contain only numbers.</div>
             <div class="hint" *ngIf="formErrors.job_role" style="color:var(--bad)">{{ formErrors.job_role }}</div>
           </div>
           <div class="field">
             <label>Gender <span class="req">*</span></label>
-            <select class="form-select" [(ngModel)]="selectedGender" [ngClass]="{'invalid': isGenderInvalid}" (change)="isGenderInvalid = false">
+            <select aria-label="Gender" class="form-select" [(ngModel)]="selectedGender" [ngClass]="{'invalid': isGenderInvalid}" (change)="isGenderInvalid = false">
               <option value="" selected class="placeholder">Select Gender</option>
               <option *ngFor="let opt of genderOptions" [value]="opt">{{ opt }}</option>
             </select>
@@ -443,9 +454,9 @@
           <div class="field">
             <label>Total Experience <span class="req">*</span></label>
             <div class="range-row">
-              <input type="number" class="form-input" placeholder="Min" [(ngModel)]="experience.totalMin" (input)="validateExperience($event)" min="0" [ngClass]="{'invalid': errors.totalExpRange}" />
+              <input aria-label="Total Experience Min" type="number" (keydown)="blockNonNumber($event)" (paste)="blockNonNumberPaste($event)" class="form-input" placeholder="Min" [(ngModel)]="experience.totalMin" (input)="validateExperience($event)" min="0" [ngClass]="{'invalid': errors.totalExpRange}" />
               <span class="sep">to</span>
-              <input type="number" class="form-input" placeholder="Max" [(ngModel)]="experience.totalMax" (input)="validateExperience($event)" min="0" [ngClass]="{'invalid': errors.totalExpRange}" />
+              <input aria-label="Total Experience Max" type="number" (keydown)="blockNonNumber($event)" (paste)="blockNonNumberPaste($event)" class="form-input" placeholder="Max" [(ngModel)]="experience.totalMax" (input)="validateExperience($event)" min="0" [ngClass]="{'invalid': errors.totalExpRange}" />
             </div>
             <div class="hint">Years</div>
             <div class="hint" *ngIf="isTotalExpInvalid" style="color:var(--bad)">Total Experience is required.</div>
@@ -454,9 +465,9 @@
           <div class="field">
             <label>Relevant Experience <span class="req">*</span></label>
             <div class="range-row">
-              <input type="number" class="form-input" placeholder="Min" [(ngModel)]="experience.relevantMin" (input)="validateExperience($event)" min="0" [ngClass]="{'invalid': errors.minExperience}" />
+              <input aria-label="Relevant Experience Min" type="number" (keydown)="blockNonNumber($event)" (paste)="blockNonNumberPaste($event)" class="form-input" placeholder="Min" [(ngModel)]="experience.relevantMin" (input)="validateExperience($event)" min="0" [ngClass]="{'invalid': errors.minExperience}" />
               <span class="sep">to</span>
-              <input type="number" class="form-input" placeholder="Max" [(ngModel)]="experience.relevantMax" (input)="validateExperience($event)" min="0" [ngClass]="{'invalid': errors.maxExperience}" />
+              <input aria-label="Relevant Experience Max" type="number" (keydown)="blockNonNumber($event)" (paste)="blockNonNumberPaste($event)" class="form-input" placeholder="Max" [(ngModel)]="experience.relevantMax" (input)="validateExperience($event)" min="0" [ngClass]="{'invalid': errors.maxExperience}" />
             </div>
             <div class="hint">Years</div>
             <div class="hint" *ngIf="isRelevantExpInvalid" style="color:var(--bad)">Relevant Experience is required.</div>
@@ -471,16 +482,16 @@
           <div class="field">
             <label>Salary Range <span class="req">*</span></label>
             <div class="range-row">
-              <input type="number" class="form-input" placeholder="Min" [(ngModel)]="salary.min" (input)="validateSalary()" min="0" [ngClass]="{'invalid': salaryErrors.rangeError}" />
+              <input aria-label="Salary Range Min" type="number" (keydown)="blockNonNumber($event)" (paste)="blockNonNumberPaste($event)" class="form-input" placeholder="Min" [(ngModel)]="salary.min" (input)="validateSalary()" min="0" [ngClass]="{'invalid': salaryErrors.rangeError}" />
               <span class="sep">to</span>
-              <input type="number" class="form-input" placeholder="Max" [(ngModel)]="salary.max" (input)="validateSalary()" min="0" [ngClass]="{'invalid': salaryErrors.rangeError}" />
+              <input aria-label="Salary Range Max" type="number" (keydown)="blockNonNumber($event)" (paste)="blockNonNumberPaste($event)" class="form-input" placeholder="Max" [(ngModel)]="salary.max" (input)="validateSalary()" min="0" [ngClass]="{'invalid': salaryErrors.rangeError}" />
             </div>
             <div class="hint">LPA</div>
             <div class="hint" *ngIf="salaryErrors.rangeError" style="color:var(--bad)">Min Salary cannot be greater than Max Salary.</div>
           </div>
           <div class="field">
             <label>Notice Period <span class="req">*</span></label>
-            <select class="form-select" [(ngModel)]="selectedNoticePeriod" [ngClass]="{'invalid': isNoticePeriodInvalid}" (change)="isNoticePeriodInvalid = false">
+            <select aria-label="Notice Period" class="form-select" [(ngModel)]="selectedNoticePeriod" [ngClass]="{'invalid': isNoticePeriodInvalid}" (change)="isNoticePeriodInvalid = false">
               <option value="" selected class="placeholder">Select Notice Period</option>
               <option *ngFor="let opt of noticePeriodOptions" [value]="opt">{{ opt }}</option>
             </select>
@@ -499,16 +510,16 @@
         <div class="form-grid-2">
           <div class="field">
             <label>Interview Date</label>
-            <input type="date" class="form-input" [(ngModel)]="interviewDate" (ngModelChange)="isInterviewDateInvalid = false" [min]="minDate" />
+            <input aria-label="Interview Date" type="date" class="form-input" [(ngModel)]="interviewDate" (ngModelChange)="isInterviewDateInvalid = false" [min]="minDate" />
           </div>
           <div class="field" style="position: relative;">
             <label>Interview Location <span class="req">*</span></label>
             <div class="chip-input" [ngClass]="{'invalid': isInterviewLocationInvalid}">
               <span class="chip-pill" *ngFor="let loc of interviewLocationsList; let i = index">
                 {{ loc.address }}
-                <button class="x" type="button" (click)="removeInterviewLocation(i)">×</button>
+                <button class="x" type="button" aria-label="Remove" (click)="removeInterviewLocation(i)">×</button>
               </span>
-              <input #locInput type="text" placeholder="+ Add location (press Enter)" (input)="onInterviewLocationInput($event)" (keydown.enter)="addManualInterviewLocation($event)" />
+              <input aria-label="Interview Location" #locInput type="text" placeholder="+ Add location (press Enter)" (input)="onInterviewLocationInput($event)" (keydown.enter)="addManualInterviewLocation($event)" />
             </div>
             <div class="suggestions" *ngIf="showInterviewLocationSuggestions && interviewLocationSuggestions.length > 0" style="position: absolute; z-index: 50; width: 100%; top: 100%;">
               <div class="suggestion" *ngFor="let suggestion of interviewLocationSuggestions" (click)="selectInterviewLocation(suggestion, locInput)">
@@ -533,9 +544,9 @@
             <div class="chip-input scrollable-chips">
               <span class="chip-pill" *ngFor="let skill of skills; let i = index">
                 {{ skill }}
-                <button class="x" type="button" (click)="removeSkill(i)">×</button>
+                <button class="x" type="button" aria-label="Remove" (click)="removeSkill(i)">×</button>
               </span>
-              <input #skillInput type="text" autocomplete="off" placeholder="+ Search or add a skill"
+              <input aria-label="Mandatory Skills" #skillInput type="text" autocomplete="off" placeholder="+ Search or add a skill"
                      (input)="onSkillInput($event)" (keydown)="onSkillKey($any($event), skillInput)" (blur)="onSkillBlur()" />
             </div>
             <div class="suggestions skill-suggestions" *ngIf="showSkillDropdown && skillOptions.length > 0">
@@ -551,20 +562,21 @@
             <div class="hint">Type to search the skill list and click one to select it. If it is not listed, keep typing and press Enter to add it.</div>
           </div>
           <div class="field" style="position: relative;">
-            <label>Locations</label>
+            <label>Locations <span class="req">*</span></label>
             <div class="chip-input">
               <span class="chip-pill blue" *ngFor="let loc of locations; let i = index">
                 {{ loc.name }}
-                <button class="x" type="button" (click)="removeLocation(i)">×</button>
+                <button class="x" type="button" aria-label="Remove" (click)="removeLocation(i)">×</button>
               </span>
-              <input #locationChipInput type="text" placeholder="+ Add location (press Enter)" (input)="onLocationChipInput($event)" (keydown.enter)="$event.preventDefault(); addLocation($event)" />
+              <input aria-label="Locations" #locationChipInput type="text" placeholder="+ Add location (press Enter)" (input)="onLocationChipInput($event)" (keydown.enter)="$event.preventDefault(); addLocation($event)" />
             </div>
             <div class="suggestions" *ngIf="showLocationChipSuggestions && locationChipSuggestions.length > 0" style="position: absolute; z-index: 50; width: 100%; top: 100%;">
               <div class="suggestion" *ngFor="let suggestion of locationChipSuggestions" (click)="selectLocationChip(suggestion, locationChipInput)">
                 {{ suggestion.description }}
               </div>
             </div>
-            <div class="hint">Enter location as "City, District, State" and press Enter.</div>
+            <div class="hint" *ngIf="isLocationMissing" style="color:var(--bad)">Add at least one location.</div>
+            <div class="hint">Type a place and pick it from the list.</div>
           </div>
         </div>
       </div>
@@ -583,9 +595,9 @@
               <span class="user-chip" *ngFor="let user of selectedAssignees; let i = index">
                 <span class="av">{{ (user.first_name || '')[0] }}{{ (user.last_name || '')[0] }}</span>
                 {{ user.first_name }} {{ user.last_name }}
-                <button class="x" type="button" (click)="removeUser(i); $event.stopPropagation()">×</button>
+                <button class="x" type="button" aria-label="Remove" (click)="removeUser(i); $event.stopPropagation()">×</button>
               </span>
-              <input type="text" placeholder="Search recruiters by name or email…" [(ngModel)]="userSearchText" (input)="filterUsers()" (focus)="filterUsers()" (blur)="closeUserDropdown()" />
+              <input aria-label="Assign To" type="text" placeholder="Search recruiters by name or email…" [(ngModel)]="userSearchText" (input)="filterUsers()" (focus)="filterUsers()" (blur)="closeUserDropdown()" />
             </div>
             <div class="users-dd" *ngIf="isUserDropdownOpen && filteredUsers.length > 0">
               <div class="user-row" *ngFor="let user of filteredUsers" (mousedown)="selectUser(user)">
@@ -600,7 +612,7 @@
           </div>
           <div class="field">
             <label>Create Assessment</label>
-            <select class="form-select" [(ngModel)]="createAssessment">
+            <select aria-label="Create Assessment" class="form-select" [(ngModel)]="createAssessment">
               <option value="" selected class="placeholder">Select assessment…</option>
               <option *ngFor="let opt of assessmentOptions" [value]="opt">{{ opt }}</option>
             </select>
@@ -615,7 +627,7 @@
           Job Description <span class="req">*</span>
         </div>
         <div class="field">
-          <textarea class="form-textarea" rows="4" placeholder="Describe the role, responsibilities, must-haves, nice-to-haves…" [(ngModel)]="jobDescription" (input)="validateJobDescription()" (blur)="validateJobDescription()" [ngClass]="{'invalid': isJobDescriptionInvalid}"></textarea>
+          <textarea aria-label="Describe the role, responsibilities, must-haves, nice-to-haves…" class="form-textarea" rows="4" placeholder="Describe the role, responsibilities, must-haves, nice-to-haves…" [(ngModel)]="jobDescription" (input)="validateJobDescription()" (blur)="validateJobDescription()" [ngClass]="{'invalid': isJobDescriptionInvalid}"></textarea>
           <div class="hint" *ngIf="isJobDescriptionInvalid" style="color:var(--bad)">Job Description is required.</div>
         </div>
       </div>
@@ -639,21 +651,21 @@
         <div class="add-detail-list">
           <div class="detail-row" *ngFor="let detail of additionalDetails; let i = index">
             <div style="position: relative;">
-              <input type="text" class="form-input" placeholder="e.g. Hyderabad, TS" [(ngModel)]="detail.location" (input)="onAdditionalLocationInput($event, i)" (blur)="closeAdditionalSuggestions()" autocomplete="off" />
+              <input aria-label="e.g. Hyderabad, TS" type="text" class="form-input" placeholder="e.g. Hyderabad, TS" [(ngModel)]="detail.location" (input)="onAdditionalLocationInput($event, i)" (blur)="closeAdditionalSuggestions()" autocomplete="off" />
               <div class="suggestions" *ngIf="activeDetailIndex === i && additionalLocationSuggestions.length > 0" style="position: absolute; z-index: 50; width: 100%; top: 100%;">
                 <div class="suggestion" *ngFor="let suggestion of additionalLocationSuggestions" (mousedown)="selectAdditionalLocation(suggestion)">
                   {{ suggestion.description }}
                 </div>
               </div>
             </div>
-            <input type="text" class="form-input" placeholder="SPOC name" [(ngModel)]="detail.spoc" />
-            <input type="number" class="form-input" placeholder="0" [(ngModel)]="detail.vacancies" min="0" />
+            <input type="text" class="form-input" placeholder="SPOC name" aria-label="SPOC name" [(ngModel)]="detail.spoc" (input)="validateDetailSpoc(i, $event)" maxlength="50" />
+            <input type="text" inputmode="numeric" class="form-input" placeholder="0" aria-label="Vacancies" [(ngModel)]="detail.vacancies" (input)="validateDetailVacancies(i, $event)" maxlength="5" />
             <div style="display:flex; flex-direction:column; gap:2px;">
-              <input type="email" class="form-input" placeholder="spoc@company.com" [(ngModel)]="detail.email" (input)="validateAdditionalDetails(i)" [ngClass]="{'invalid': additionalDetailsErrors[i]?.email}" />
+              <input aria-label="spoc@company.com" type="email" class="form-input" placeholder="spoc@company.com" [(ngModel)]="detail.email" (input)="validateAdditionalDetails(i)" [ngClass]="{'invalid': additionalDetailsErrors[i]?.email}" />
               <div class="hint" *ngIf="additionalDetailsErrors[i]?.email" style="color:var(--bad); font-size: 10px;">{{ additionalDetailsErrors[i]?.email }}</div>
             </div>
             <div style="display:flex; flex-direction:column; gap:2px;">
-              <input type="tel" class="form-input" placeholder="10-digit phone" [(ngModel)]="detail.phone" (input)="validateSpocPhone(i, $event)" maxlength="10" [ngClass]="{'invalid': additionalDetailsErrors[i]?.phone}" />
+              <input aria-label="10-digit phone" type="tel" class="form-input" placeholder="10-digit phone" [(ngModel)]="detail.phone" (input)="validateSpocPhone(i, $event)" maxlength="10" [ngClass]="{'invalid': additionalDetailsErrors[i]?.phone}" />
               <div class="hint" *ngIf="additionalDetailsErrors[i]?.phone" style="color:var(--bad); font-size: 10px;">{{ additionalDetailsErrors[i]?.phone }}</div>
             </div>
             <button type="button" class="remove-detail-btn" title="Remove row" (click)="removeDetail(i)">
@@ -678,9 +690,9 @@
       </div>
       <div class="right">
         <button type="button" class="btn ghost" (click)="onCancel()">Cancel</button>
-        <button type="button" class="btn primary" (click)="onSubmit()">
+        <button type="button" class="btn primary" (click)="onSubmit()" [disabled]="isSaving">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
-          {{ isEditMode ? 'Save Changes' : 'Save Requirement' }}
+          {{ isSaving ? 'Saving…' : isEditMode ? 'Save Changes' : 'Save Requirement' }}
         </button>
       </div>
     </div>
@@ -699,7 +711,7 @@
 <!-- REQUIREMENT DETAILS MODAL -->
 <ng-container *ngIf="showDetailsModal && selectedReqDetails">
   <div class="elegant-modal-backdrop" (click)="closeDetailsModal()">
-    <div class="elegant-modal-content" (click)="$event.stopPropagation()">
+    <div class="elegant-modal-content" role="dialog" aria-modal="true" aria-label="Requirement details" (click)="$event.stopPropagation()">
       <div class="elegant-header">
         <div class="candidate-identity">
           <div class="candidate-avatar">{{ (selectedReqDetails.job_role ? selectedReqDetails.job_role.substring(0,2) : '') | uppercase }}</div>
@@ -729,7 +741,7 @@
           <div class="info-grid-3">
             <div class="info-item"><span class="info-label">Experience</span><span class="info-value">{{ selectedReqDetails.total_experience_min }} - {{ selectedReqDetails.total_experience_max }} Yrs</span></div>
             <div class="info-item"><span class="info-label">Salary Range</span><span class="info-value">₹{{ selectedReqDetails.salary_min }} - {{ selectedReqDetails.salary_max }} LPA</span></div>
-            <div class="info-item"><span class="info-label">Location</span><span class="info-value">{{ selectedReqDetails.interview_location || 'N/A' }}</span></div>
+            <div class="info-item"><span class="info-label">Location</span><span class="info-value">{{ displayLocation(selectedReqDetails) || 'N/A' }}</span></div>
           </div>
           <div class="info-grid-3" style="margin-top: 20px;">
             <div class="info-item"><span class="info-label">Gender</span><span class="info-value">{{ selectedReqDetails.gender || 'Any' }}</span></div>
@@ -748,9 +760,10 @@
         </div>
         <div class="info-section" *ngIf="selectedReqDetails.job_description">
           <h4 class="section-title">Job Description</h4>
-          <div class="job-description-text" style="font-size: 14px; color: #4b5563; white-space: pre-wrap; background: #f9fafb; padding: 16px; border-radius: 8px; border: 1px solid #e5e7eb;">
-            {{ selectedReqDetails.job_description }}
-          </div>
+          <!-- [innerHTML] is sanitised by Angular: scripts and event handlers are removed -->
+          <div class="job-description-text" *ngIf="isHtml(selectedReqDetails.job_description)" [innerHTML]="selectedReqDetails.job_description" style="font-size: 14px; color: #4b5563; background: #f9fafb; padding: 16px; border-radius: 8px; border: 1px solid #e5e7eb;"></div>
+          <div class="job-description-text" *ngIf="!isHtml(selectedReqDetails.job_description)" style="white-space: pre-wrap; font-size: 14px; color: #4b5563; background: #f9fafb; padding: 16px; border-radius: 8px; border: 1px solid #e5e7eb;">{{ selectedReqDetails.job_description }}</div>
+          <button type="button" class="btn" *ngIf="selectedReqDetails.file_attachment && userType !== 'client'" (click)="downloadJd(selectedReqDetails.id)" style="margin-top: 12px;">Download {{ selectedReqDetails.file_attachment }}</button>
         </div>
         <div class="info-section" *ngIf="selectedReqDetails.location_details && selectedReqDetails.location_details.length > 0">
           <h4 class="section-title">Additional Locations &amp; SPOC</h4>

@@ -1,4 +1,4 @@
-import { Component, OnInit, NgZone, OnDestroy } from '@angular/core';
+import { Component, OnInit, NgZone, OnDestroy, HostListener } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { Router, RouterModule } from '@angular/router';
 import { Title, Meta } from '@angular/platform-browser';
@@ -141,7 +141,9 @@ export class RecruiterWorkflowRequirement implements OnInit, OnDestroy {
   searchQuery: string = '';
   selectedFile: File | null = null;
   fileUploadError: string | null = null;
-  existingFileUrl: string | null = null;
+  existingFileUrl: string | null = null;  // the saved file's name
+  originalInterviewDate = '';
+  isLocationMissing = false;
 
   // Master list to keep original data safe while filtering
   masterRequirements: any[] = [];
@@ -171,6 +173,10 @@ export class RecruiterWorkflowRequirement implements OnInit, OnDestroy {
 
   // --- Pagination Properties ---
   currentPage: number = 1;
+  isSaving = false;           // a save is on its way: a second click must not send another
+  loadError: string | null = null;
+  failedPage = 1;             // the page to ask for again
+  private listRequest?: Subscription;  // only the latest list request may fill the table
   totalCount: number = 0;
   totalPages: number = 1;
   nextPageUrl: string | null = null;
@@ -426,7 +432,6 @@ export class RecruiterWorkflowRequirement implements OnInit, OnDestroy {
       item.location = prediction.description;
       item.place_id = prediction.place_id || '';
       this.places.resolve(prediction).subscribe(entry => {
-        item.location = entry.name || prediction.description;
         item.city = entry.city || '';
         item.state = entry.state || '';
         item.place_id = entry.placeId || item.place_id;
@@ -582,7 +587,7 @@ export class RecruiterWorkflowRequirement implements OnInit, OnDestroy {
 
   removeFilterChip(key: string): void {
     this.filterForm.get(key)?.setValue('');
-    this.applyFiltersAndSort();
+    this.fetchRequirements(1);
   }
 
   // ==========================================
@@ -782,8 +787,7 @@ export class RecruiterWorkflowRequirement implements OnInit, OnDestroy {
       return this.selectedFile.name;
     }
     if (this.existingFileUrl) {
-      // Extracts filename from a URL like '.../media/requirements/files/MyDoc.pdf'
-      return decodeURIComponent(this.existingFileUrl.split('/').pop() || 'Existing File');
+      return this.existingFileUrl;
     }
     return '';
   }
@@ -794,7 +798,6 @@ export class RecruiterWorkflowRequirement implements OnInit, OnDestroy {
     this.isSuperUser = localStorage.getItem('isSuperUser') === 'true';
     this.fetchRequirements(); // loads the page and the stats once
     this.fetchClientList();
-    if (this.isSuperUser) { this.fetchAvailableUsers(); }
     this.subscriptions.add(
       this.recruiterSearch$.pipe(debounceTime(250), switchMap(term => this.adbService.getRecruiters(term).pipe(catchError(() => of([] as any[]))))).subscribe(users => {
         this.availableUsers = users;
@@ -1079,8 +1082,8 @@ export class RecruiterWorkflowRequirement implements OnInit, OnDestroy {
   validateJobRoleInput(event: any) {
     const input = event.target as HTMLInputElement;
 
-    // 1. STRIP SPECIAL CHARACTERS: Allow only Alphabets (a-z, A-Z), Numbers (0-9), and Spaces
-    const cleanValue = input.value.replace(/[^a-zA-Z0-9 ]/g, '');
+    // Letters, numbers, spaces and + # . - / & ( ) , so "Full-Stack", "C++" and ".NET" can be typed
+    const cleanValue = input.value.replace(/[^a-zA-Z0-9 +#.\-\/&(),]/g, '');
 
     // Update the input immediately if invalid characters were found
     if (input.value !== cleanValue) {
@@ -1244,18 +1247,10 @@ export class RecruiterWorkflowRequirement implements OnInit, OnDestroy {
     this.additionalDetails[index].location = cleanValue;
   }
 
-  // 2. Validate SPOC: Allows a-z, A-Z, space, and comma
-  // 2. Validate SPOC: Allows a-z, A-Z, space, and comma + Max 15 Chars
+  // 2. Validate SPOC: letters, spaces, commas and periods, 50 characters
   validateDetailSpoc(index: number, event: any) {
     const input = event.target as HTMLInputElement;
-
-    // 1. Regex: Allow only letters, spaces, and commas
-    let cleanValue = input.value.replace(/[^a-zA-Z, ]/g, '');
-
-    // 2. Enforce Max Length of 15
-    if (cleanValue.length > 15) {
-      cleanValue = cleanValue.slice(0, 15);
-    }
+    const cleanValue = input.value.replace(/[^a-zA-Z,. ]/g, '').slice(0, 50);
 
     // Update DOM immediately
     input.value = cleanValue;
@@ -1331,7 +1326,8 @@ export class RecruiterWorkflowRequirement implements OnInit, OnDestroy {
     } else if (event.key === 'ArrowUp' && options.length) {
       event.preventDefault();
       this.activeSkillIndex = (this.activeSkillIndex - 1 + options.length) % options.length;
-    } else if (event.key === 'Escape') {
+    } else if (event.key === 'Escape' && this.showSkillDropdown) {
+      event.stopPropagation();
       this.closeSkillDropdown();
     } else if (event.key === 'Enter') {
       event.preventDefault();
@@ -1384,7 +1380,7 @@ export class RecruiterWorkflowRequirement implements OnInit, OnDestroy {
 
   selectLocationChip(prediction: PlaceSuggestion, inputElement: HTMLInputElement): void {
     this.places.resolve(prediction).subscribe(entry => {
-      const name = entry.name || prediction.description;
+      const name = prediction.description || entry.name;
       if (!this.locations.some((l: any) => (l.name || '').toLowerCase() === name.toLowerCase())) {
         this.locations.push({ name, lat: entry.lat, lng: entry.lng, placeId: entry.placeId || prediction.place_id });
       }
@@ -1435,13 +1431,14 @@ export class RecruiterWorkflowRequirement implements OnInit, OnDestroy {
     this.currentRequirementId = item.id;
     this.showListing = false; // Switch to form view
     this.isFormVisible = true;
+    if (this.isSuperUser) { this.fetchAvailableUsers(); }
 
     // Populate Fields
     this.clientName = item.client_name;
 
     this.subClientName = item.sub_client_name;
     this.jobRole = item.job_role;
-    this.jobDescription = item.job_description;
+    this.jobDescription = this.htmlToText(item.job_description);
 
     // 🟢 NEW: Load Skills
     if (item.skills && Array.isArray(item.skills)) {
@@ -1470,6 +1467,7 @@ export class RecruiterWorkflowRequirement implements OnInit, OnDestroy {
       : (item.interview_location ? [{ address: item.interview_location, placeId: null, lat: null, lng: null }] : []);
     this.interviewDate = item.interview_date;
     this.existingFileUrl = item.file_attachment;
+    this.originalInterviewDate = item.interview_date || '';
 
     this.experience = {
       totalMin: item.total_experience_min,
@@ -1567,6 +1565,8 @@ export class RecruiterWorkflowRequirement implements OnInit, OnDestroy {
 
 
   onSubmit() {
+    if (this.isSaving) { return; }
+
     // 1. Reset Validations initially
     this.isClientNameInvalid = false;
     this.isJobRoleInvalid = false;
@@ -1668,11 +1668,14 @@ export class RecruiterWorkflowRequirement implements OnInit, OnDestroy {
       isValid = false;
     }
 
-    // 🟢 NEW: Validate Mandatory Skills
-    if (this.skills.length === 0) {
-      this.triggerAlert('Please add at least one Mandatory Skill.', ['OK']);
-      return;
-    }
+    // Past dates are refused; an unchanged old date on an edit is kept
+    const pastDate = !!this.interviewDate && this.interviewDate < this.minDate
+      && this.interviewDate !== (this.isEditMode ? this.originalInterviewDate : '');
+    if (pastDate) { isValid = false; }
+
+    this.isLocationMissing = this.locations.length === 0
+      && !this.additionalDetails.some(d => (d.location || '').trim());
+    if (this.skills.length === 0 || this.isLocationMissing) { isValid = false; }
 
 
     // Validate Additional Details (Existing Logic)
@@ -1689,14 +1692,27 @@ export class RecruiterWorkflowRequirement implements OnInit, OnDestroy {
       return;
     }
 
-    // 3. Stop if Invalid
+    // 3. Stop if Invalid, naming everything that is missing
     if (!isValid || hasDetailErrors) {
-      // Customize message if Assign To is the only thing missing
-      if (this.isSuperUser && this.selectedAssignees.length === 0) {
-        this.triggerAlert('Please assign the requirement to at least one Recruiter.', ['OK']);
-      } else {
-        this.triggerAlert('Please fill in all required fields marked with *.', ['OK']);
-      }
+      const missing: string[] = [];
+      if (this.isFileMissing) { missing.push('Job Description file'); }
+      if (this.userType !== 'client' && !this.clientName) { missing.push('Client'); }
+      if (this.isJobRoleInvalid || this.isJobRoleNumericOnly) { missing.push('Job Role'); }
+      if (this.isTotalExpInvalid) { missing.push('Total Experience'); }
+      if (this.isRelevantExpInvalid) { missing.push('Relevant Experience'); }
+      if (this.isSalaryInvalid) { missing.push('Salary'); }
+      if (this.isNoticePeriodInvalid) { missing.push('Notice Period'); }
+      if (this.isGenderInvalid) { missing.push('Gender'); }
+      if (this.isInterviewLocationInvalid) { missing.push('Interview Location'); }
+      if (pastDate) { missing.push('Interview Date (cannot be in the past)'); }
+      if (this.skills.length === 0) { missing.push('Mandatory Skills'); }
+      if (this.isLocationMissing) { missing.push('Locations'); }
+      if (this.isSuperUser && this.selectedAssignees.length === 0) { missing.push('Assign To'); }
+      if (this.isJobDescriptionInvalid) { missing.push('Job Description'); }
+      if (hasDetailErrors) { missing.push('SPOC email or phone'); }
+      this.triggerAlert(missing.length
+        ? 'Please complete these fields:\n\n' + missing.map(m => '- ' + m).join('\n')
+        : 'Please fill in all required fields marked with *.', ['OK']);
       return;
     }
 
@@ -1773,7 +1789,8 @@ export class RecruiterWorkflowRequirement implements OnInit, OnDestroy {
     // --- API Call Logic ---
     if (this.isEditMode && this.currentRequirementId) {
       // Handle UPDATE
-      this.adbService.updateRequirement(this.currentRequirementId, formData).subscribe({
+      this.isSaving = true;
+      this.adbService.updateRequirement(this.currentRequirementId, formData).pipe(finalize(() => this.isSaving = false)).subscribe({
         next: (response) => {
           this.triggerAlert('Requirement updated successfully!', ['OK']);
           this.onCancel();
@@ -1786,7 +1803,8 @@ export class RecruiterWorkflowRequirement implements OnInit, OnDestroy {
       });
     } else {
       // Handle CREATE
-      this.adbService.createRequirement(formData).subscribe({
+      this.isSaving = true;
+      this.adbService.createRequirement(formData).pipe(finalize(() => this.isSaving = false)).subscribe({
         next: (response) => {
           this.triggerAlert('Requirement created successfully!', ['OK']);
           this.onCancel();
@@ -1864,24 +1882,30 @@ export class RecruiterWorkflowRequirement implements OnInit, OnDestroy {
     // 3. Show the Form (Hide Listing)
     this.showListing = false;
     this.isFormVisible = true;
+    if (this.isSuperUser) { this.fetchAvailableUsers(); }
   }
 
 
   // --- FETCH LISTING LOGIC ---
   fetchRequirements(page: number = 1) {
+    this.listRequest?.unsubscribe();  // a slow earlier answer must not overwrite this one
     this.isLoading = true;
-    this.currentPage = page;
+    this.loadError = null;
     
     // Also refresh statistics when fetching requirements
     this.fetchStatistics();
 
-    this.adbService.getRequirements(page, this.activeTab, this.searchQuery).pipe(
+    this.isAllSelected = false;  // a new page or tab starts with nothing ticked
+    const f = this.filterForm.value;
+    const filters = { client: f.client_name, location: f.location, skills: f.description, role: f.role };
+    this.listRequest = this.adbService.getRequirements(page, this.activeTab, this.searchQuery, filters, this.currentSort).pipe(
       finalize(() => {
         this.isLoading = false;
       })
     ).subscribe({
       next: (response: any) => {
         try {
+          this.currentPage = page;  // the pager moves only when the rows have
           // Handle paginated response from DRF
           const data = response.results || response;
           this.totalCount = response.count ?? data.length;
@@ -1898,15 +1922,84 @@ export class RecruiterWorkflowRequirement implements OnInit, OnDestroy {
 
           this.masterRequirements = processedData;
           this.requirementsList = processedData;
-          this.applyFiltersAndSort();
         } catch (e) {
           console.error("Error processing requirements data:", e);
         }
       },
       error: (err) => {
         console.error("Failed to fetch requirements:", err);
+        this.failedPage = page;
+        this.loadError = this.masterRequirements.length
+          ? 'The list could not be loaded. The rows shown may be out of date.'
+          : 'The list could not be loaded. Check your connection and try again.';
       }
     });
+  }
+
+  /** The interview location, or the job locations when no interview location was recorded. */
+  displayLocation(item: any): string {
+    if (!item) { return ''; }
+    if (item.interview_location) { return item.interview_location; }
+    const places = (item.location || []).map((l: any) => typeof l === 'string' ? l : l.name);
+    return places.filter(Boolean).join(' | ');
+  }
+
+  isHtml(text: string): boolean {
+    return /<\/?(a|p|br|b|i|u|ul|ol|li|div|strong|em|span|h[1-6]|table|thead|tbody|tr|th|td)\b[^>]*>/i.test(text || '');
+  }
+
+  /** Formatted descriptions are edited as plain text. */
+  private htmlToText(text: string): string {
+    if (!this.isHtml(text)) { return text || ''; }
+    const marked = text
+      .replace(/<li\b[^>]*>/gi, '• ')
+      .replace(/<br\s*\/?>|<\/(p|li|div|h[1-6]|ul|ol)>/gi, '$&\n');
+    const doc = new DOMParser().parseFromString(marked, 'text/html');  // parsed, never executed
+    return (doc.body.textContent || '').replace(/\n{3,}/g, '\n\n').trim();
+  }
+
+  downloadJd(id: number): void {
+    this.adbService.getRequirementFile(id).subscribe({
+      next: file => {
+        const link = document.createElement('a');
+        link.href = file.url;
+        link.target = '_blank';
+        link.rel = 'noopener';
+        link.download = file.name;
+        link.click();
+      },
+      error: () => this.triggerAlert('The file could not be opened. Please try again.', ['OK'])
+    });
+  }
+
+  onFileDrop(event: DragEvent): void {
+    event.preventDefault();
+    const file = event.dataTransfer?.files?.[0];
+    if (file) { this.onFileSelected({ target: { files: [file], value: '' } }); }
+  }
+
+  /** Number boxes: no exponents or signs ("1e3", "-4"). */
+  blockNonNumber(event: KeyboardEvent): void {
+    if (['e', 'E', '+', '-'].includes(event.key)) { event.preventDefault(); }
+  }
+
+  blockNonNumberPaste(event: ClipboardEvent): void {
+    const text = (event.clipboardData?.getData('text') || '').trim();
+    if (!/^\d+(\.\d+)?$/.test(text)) { event.preventDefault(); }
+  }
+
+  @HostListener('document:keydown.escape')
+  onEscape(): void {
+    if (this.showAlert) { return; }
+    if (this.showDetailsModal) { this.closeDetailsModal(); return; }
+    const open = (this.requirementsList || []).filter(r => r.showStatusDropdown);
+    if (open.length) { open.forEach(r => r.showStatusDropdown = false); return; }
+    if (this.isFormVisible) { this.onCancel(); }
+  }
+
+  @HostListener('document:click')
+  onDocumentClick(): void {
+    (this.requirementsList || []).forEach(r => r.showStatusDropdown = false);
   }
 
   trackByRequirement(index: number, item: any): number {
@@ -1921,81 +2014,26 @@ export class RecruiterWorkflowRequirement implements OnInit, OnDestroy {
 
   clearFilters(): void {
     this.filterForm.reset({ client_name: '', location: '', description: '', ctc: '', role: '' });
-    const hadSearch = !!this.searchQuery;
     this.searchQuery = '';
     this.bulkStatusSelected = '';
-    this.applyFiltersAndSort();
     this.isFilterPanelVisible = false;
-    if (hadSearch) { this.fetchRequirements(1); }
+    this.fetchRequirements(1);
   }
 
   applyFiltersFromPanel(): void {
-    this.applyFiltersAndSort();
     this.isFilterPanelVisible = false;
+    this.fetchRequirements(1);
   }
 
-  // 4. CORE LOGIC: Filtering and Sorting
-  applyFiltersAndSort(): void {
-    let data = [...this.masterRequirements]; // Start with full list
-    const filters = this.filterForm.value;
-
-    // Filter by Client Name (SAFE VERSION)
-    if (filters.client_name) {
-      const term = filters.client_name.toLowerCase();
-      data = data.filter(item =>
-        item.client_name && item.client_name.toLowerCase().includes(term)
-      );
-    }
-
-    // Filter by Location (SAFE VERSION)
-    if (filters.location) {
-      const term = filters.location.toLowerCase();
-      data = data.filter(item =>
-        item.interview_location && item.interview_location.toLowerCase().includes(term)
-      );
-    }
-
-    // Filter by Job Description/Skills (SAFE VERSION)
-    if (filters.description) {
-      const terms = filters.description.toLowerCase().split(/[\s,]+/).filter((t: string) => t.trim().length > 0);
-      data = data.filter(item => {
-        return terms.every((term: string) => 
-          (item.job_description && item.job_description.toLowerCase().includes(term)) ||
-          (item.skills && Array.isArray(item.skills) && item.skills.some((s: string) => s.toLowerCase().includes(term))) ||
-          (item.skills && typeof item.skills === 'string' && item.skills.toLowerCase().includes(term))
-        );
-      });
-    }
-
-    // Filter by Role (Already safe, remains the same)
-    if (filters.role) {
-      const term = filters.role.toLowerCase();
-      data = data.filter(item =>
-        item.job_role && item.job_role.toLowerCase().includes(term)
-      );
-    }
-
-    // Filter by CTC (Already safe, but good practice to check)
-    if (filters.ctc) {
-      data = data.filter(item => item.current_ctc_range === filters.ctc);
-    }
-
-    // Apply Sorting (No changes here)
-    if (this.currentSort === 'a-z') {
-      // Sorts alphabetically from A-Z based on job_role
-      data.sort((a, b) => (a.job_role || '').localeCompare(b.job_role || ''));
-    } else if (this.currentSort === 'z-a') {
-      // Sorts alphabetically from Z-A based on job_role
-      data.sort((a, b) => (b.job_role || '').localeCompare(a.job_role || ''));
-    }
-
-    this.requirementsList = data; // Update UI
+  /** True when a search or filter narrows the list, so an empty result offers "Clear Filters". */
+  get hasActiveFilters(): boolean {
+    return !!this.searchQuery.trim() || this.getActiveFilterChips().length > 0;
   }
 
   // 5. Sort Change Event
   sortRequirementsChange(event: Event): void {
     this.currentSort = (event.target as HTMLSelectElement).value;
-    this.applyFiltersAndSort();
+    this.fetchRequirements(1);
   }
   toggleDescription(item: any) {
     item.isExpanded = !item.isExpanded;
