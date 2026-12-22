@@ -14,6 +14,13 @@ function stringToBase64Url(str: string): string {
   return base64UrlEncode(new TextEncoder().encode(str));
 }
 
+let shared: DPoPCryptoService | null = null;
+
+/** The running service, for plain functions (like sign-out) that cannot inject it. */
+export function currentDPoPService(): DPoPCryptoService | null {
+  return shared;
+}
+
 @Injectable({
   providedIn: 'root'
 })
@@ -24,6 +31,7 @@ export class DPoPCryptoService {
   private keyInitFailed = false;
 
   constructor() {
+    shared = this;
     if (typeof window !== 'undefined' && window.crypto && window.crypto.subtle) {
       this.keyPromise = this.initKey();
     }

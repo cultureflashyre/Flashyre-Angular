@@ -16,7 +16,7 @@
             class="signup-admin1-first-name-input input"
             />
             @if (signupForm.get('first_name').invalid && signupForm.get('first_name').touched) {
-              <div class="error-text">
+              <div class="error-text" role="alert">
                 @if (signupForm.get('first_name').errors?.required) {
                   <span>First name is required.</span>
                 }
@@ -44,7 +44,7 @@
               class="signup-admin1-last-name-input1 input"
               />
               @if (signupForm.get('last_name').invalid && signupForm.get('last_name').touched) {
-                <div class="error-text">
+                <div class="error-text" role="alert">
                   @if (signupForm.get('last_name').errors?.required) {
                     <span>Last name is required.</span>
                   }
@@ -74,7 +74,7 @@
                 (input)="sanitizePhoneNumber($event)"
                 />
                 @if (signupForm.get('phone_number').invalid && signupForm.get('phone_number').touched) {
-                  <div class="error-text">
+                  <div class="error-text" role="alert">
                     @if (signupForm.get('phone_number').errors?.required) {
                       <span>Phone number is required.</span>
                     }
@@ -84,7 +84,7 @@
                   </div>
                 }
                 @if (signupForm.get('phone_number').errors?.phoneExists) {
-                  <div class="error-text">
+                  <div class="error-text" role="alert">
                     Phone number already exists.
                   </div>
                 }
@@ -101,7 +101,7 @@
                   class="signup-admin1-email-input input"
                   />
                   @if (signupForm.get('email').invalid && signupForm.get('email').touched) {
-                    <div class="error-text">
+                    <div class="error-text" role="alert">
                       @if (signupForm.get('email').errors?.required) {
                         <span>Email is required.</span>
                       }
@@ -111,7 +111,7 @@
                     </div>
                   }
                   @if (signupForm.get('email').errors?.emailExists) {
-                    <div class="error-text">
+                    <div class="error-text" role="alert">
                       Email already exists.
                     </div>
                   }
@@ -138,7 +138,7 @@
 
                     </div>
                     @if (signupForm.get('password').invalid && signupForm.get('password').dirty) {
-                      <div class="error-text">
+                      <div class="error-text" role="alert">
                         @if (signupForm.get('password').errors?.required) {
                           <span>Password is required.</span>
                         }
@@ -188,7 +188,7 @@
 
                       </div>
                       @if (signupForm.hasError('mismatch') && signupForm.get('confirm_password').touched) {
-                        <div class="error-text">
+                        <div class="error-text" role="alert">
                           Passwords do not match.
                         </div>
                       }

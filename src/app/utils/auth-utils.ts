@@ -2,6 +2,7 @@
 import { environment } from '../../environments/environment';
 import { jwtDecode } from 'jwt-decode';
 import { tokenStore } from './token-store';
+import { currentDPoPService } from '../services/dpop-crypto.service';
 
 export const AUTH_STORAGE_KEYS = [
   'jwtToken',
@@ -82,11 +83,19 @@ export function endServerSession(): void {
   if (!access && !refresh) return;
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (access) headers['Authorization'] = `Bearer ${access}`;
-  fetch(`${environment.apiUrl}api/auth/logout/`, {
-    method: 'POST',
-    headers,
-    credentials: 'include',
-    keepalive: true,
-    body: JSON.stringify(refresh ? { refresh } : {})
-  }).catch(() => undefined);
+  const url = `${environment.apiUrl}api/auth/logout/`;
+  const body = JSON.stringify(refresh ? { refresh } : {});
+  const send = (proof: string | null) => {
+    if (proof) headers['DPoP'] = proof;
+    return fetch(url, { method: 'POST', headers, credentials: 'include', keepalive: true, body })
+      .catch(() => undefined);
+  };
+  const dpop = access ? currentDPoPService() : null;
+  if (!dpop) {
+    send(null);
+    return;
+  }
+  // The proof names this access token. If it cannot be made, the server still ends the sign-in
+  // from the refresh token in the body.
+  dpop.generateDPoPProof('POST', url, access).then(send, () => send(null));
 }
