@@ -52,6 +52,11 @@ export class AdbRequirementService {
     return this.http.get<any>(`${this.apiUrl}skills/`, { params: new HttpParams().set('q', q.trim()) });
   }
 
+  /** Every requirement this account may see, newest first, for the dropdowns. Not paged. */
+  getRequirementPicker(): Observable<any[]> {
+    return this.http.get<any[]>(`${this.apiUrl}picker/`);
+  }
+
   /** A short-lived link to the job description file. */
   getRequirementFile(id: number): Observable<{ url: string; name: string }> {
     return this.http.get<{ url: string; name: string }>(`${this.apiUrl}${id}/file/`);

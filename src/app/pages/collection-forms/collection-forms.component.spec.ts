@@ -17,11 +17,11 @@ describe('CollectionFormsComponent', () => {
 
   beforeEach(async () => {
     mockFormService = jasmine.createSpyObj('CollectionFormService', ['getForms', 'createForm', 'updateForm', 'deleteForm']);
-    mockAdbService = jasmine.createSpyObj('AdbRequirementService', ['getRequirements']);
+    mockAdbService = jasmine.createSpyObj('AdbRequirementService', ['getRequirementPicker']);
     mockRouter = jasmine.createSpyObj('Router', ['navigate']);
 
     mockFormService.getForms.and.returnValue(of([]));
-    mockAdbService.getRequirements.and.returnValue(of([]));
+    mockAdbService.getRequirementPicker.and.returnValue(of([]));
 
     await TestBed.configureTestingModule({
       imports: [HttpClientTestingModule, ReactiveFormsModule, CollectionFormsComponent],
@@ -45,7 +45,7 @@ describe('CollectionFormsComponent', () => {
 
   it('should load forms and job requirements on init', () => {
     expect(mockFormService.getForms).toHaveBeenCalled();
-    expect(mockAdbService.getRequirements).toHaveBeenCalled();
+    expect(mockAdbService.getRequirementPicker).toHaveBeenCalled();
   });
 
   it('should initialize creation form group correctly', () => {

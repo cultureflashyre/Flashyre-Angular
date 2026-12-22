@@ -2179,7 +2179,7 @@ export class RecruiterWorkflowCandidate implements OnInit, OnDestroy, AfterViewI
 
   /** Loads the job requirements the user may use and opens the "Add to ATS" modal. */
   private loadJobsForWorkflowModal(): void {
-    this.adbRequirementService.getRequirements().subscribe({
+    this.adbRequirementService.getRequirementPicker().subscribe({
       next: (jobs: any) => {
         const allJobs = Array.isArray(jobs) ? jobs : (jobs?.results || []);
         this.availableJobs = (this.isRecruiterUser && !this.isSuperUser)
@@ -2281,7 +2281,7 @@ export class RecruiterWorkflowCandidate implements OnInit, OnDestroy, AfterViewI
     this.criteriaScores = {};
     this.selectedRatingCategory = 'Technical-IT';
 
-    this.adbRequirementService.getRequirements().subscribe({
+    this.adbRequirementService.getRequirementPicker().subscribe({
       next: (jobs: any) => {
         const allJobs = Array.isArray(jobs) ? jobs : (jobs?.results || []);
         this.availableJobs = (this.isRecruiterUser && !this.isSuperUser)

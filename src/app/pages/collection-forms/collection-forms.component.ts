@@ -172,7 +172,7 @@ export class CollectionFormsComponent implements OnInit, OnDestroy {
   }
 
   loadJobRequirements(): void {
-    this.adbRequirementService.getRequirements().subscribe({
+    this.adbRequirementService.getRequirementPicker().subscribe({
       next: (data: any) => {
         this.jobRequirements = Array.isArray(data) ? data : (data.results || []);
       },

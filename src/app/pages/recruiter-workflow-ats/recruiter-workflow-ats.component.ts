@@ -163,7 +163,7 @@ export class RecruiterWorkflowAtsComponent implements OnInit, OnDestroy {
   // --- DATA LOADING & PERMISSIONS ---
 
   loadJobList(targetId?: number) {
-    this.reqService.getRequirements().subscribe({
+    this.reqService.getRequirementPicker().subscribe({
       next: (data: any) => {
         const jobs = Array.isArray(data) ? data : (data?.results || []);
         this.availableJobs = (this.isRecruiterUser && !this.isSuperUser)

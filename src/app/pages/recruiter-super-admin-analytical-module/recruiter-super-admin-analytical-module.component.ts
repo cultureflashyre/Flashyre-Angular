@@ -830,7 +830,7 @@ export class RecruiterSuperAdminAnalyticalModuleComponent implements OnInit, Aft
   }
 
   loadDropdowns() {
-    this.reqService.getRequirements().subscribe((data: any) => {
+    this.reqService.getRequirementPicker().subscribe((data: any) => {
       this.jobsList = data.results || data;
     });
     this.http.get(`${this.baseUrl}api/super-admin/list/`).subscribe((data: any) => {
