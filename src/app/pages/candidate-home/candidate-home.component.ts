@@ -11,7 +11,6 @@ import { NavbarForCandidateView } from 'src/app/components/navbar-for-candidate-
 import { JobCardsComponent } from 'src/app/components/job-cards/job-cards.component';
 import { JobsService } from 'src/app/services/job.service';
 import { AuthService } from 'src/app/services/candidate.service';
-import { ProfileService } from 'src/app/services/candidate-profile.service';
 
 type Tab = 'recommended' | 'saved' | 'disliked';
 
@@ -71,7 +70,6 @@ export class CandidateHome implements OnInit, OnDestroy {
     private router: Router,
     private jobService: JobsService,
     private authService: AuthService,
-    private profileService: ProfileService,
   ) {
     this.title.setTitle('Home - Flashyre');
   }
@@ -82,11 +80,8 @@ export class CandidateHome implements OnInit, OnDestroy {
     const hour = new Date().getHours();
     this.greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
 
-    // The profile in localStorage can be older than the last resume upload, so the server is asked.
-    this.profileService.getUserDetails().pipe(takeUntil(this.destroy$)).subscribe({
-      next: p => this.setResume(!!p?.resume_url, p?.first_name),
-      error: () => this.setResume(!!stored.resume_url),
-    });
+    // The saved profile is all there is here: the endpoint this page used to ask does not exist.
+    this.setResume(!!stored.resume_url);
     this.loadJobs();
   }
 
