@@ -315,8 +315,22 @@ export class RecruiterWorkflowRequirement implements OnInit, OnDestroy {
   // === NEW METHODS FOR DETAIL POPUP ===
 
   openRequirementDetails(item: any): void {
-    this.selectedReqDetails = item;
-    this.showDetailsModal = true;
+    this.withFullRequirement(item, (full) => {
+      this.selectedReqDetails = full;
+      this.showDetailsModal = true;
+    });
+  }
+
+  private detailRequest?: Subscription;
+
+  /** List rows leave out the description and additional details. Nothing opens without them. */
+  private withFullRequirement(item: any, open: (full: any) => void): void {
+    this.detailRequest?.unsubscribe();  // only the latest click opens
+    if ('job_description' in item) { open(item); return; }
+    this.detailRequest = this.adbService.getRequirement(item.id).subscribe({
+      next: open,
+      error: () => this.triggerAlert('The requirement could not be loaded. Please try again.', ['OK'])
+    });
   }
 
   closeDetailsModal(): void {
@@ -330,6 +344,7 @@ export class RecruiterWorkflowRequirement implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.detailRequest?.unsubscribe();
     this.subscriptions.unsubscribe();
     if (this.pollSubscription) {
       this.pollSubscription.unsubscribe();
@@ -1427,6 +1442,10 @@ export class RecruiterWorkflowRequirement implements OnInit, OnDestroy {
       return;
     }
 
+    this.withFullRequirement(item, (full) => this.openEditForm(full));
+  }
+
+  private openEditForm(item: any): void {
     this.isEditMode = true;
     this.currentRequirementId = item.id;
     this.showListing = false; // Switch to form view
@@ -1819,6 +1838,7 @@ export class RecruiterWorkflowRequirement implements OnInit, OnDestroy {
   }
   // 4. UPDATE onCancel Function
   onCancel() {
+    this.detailRequest?.unsubscribe();  // a late answer must not replace a form opened since
     this.isFileMissing = false;
     this.isFormVisible = false; // Hide the modal
     this.isEditMode = false;

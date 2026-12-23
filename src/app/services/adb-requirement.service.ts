@@ -27,10 +27,10 @@ export class AdbRequirementService {
   }
 
   // Add this method to fetch the list
-  /** One page of 30. `status` is a tab (Active, On-hold, Closed, Deleted); empty means all. */
+  /** One page of 30, without descriptions and additional details. `status` is a tab (Active, On-hold, Closed, Deleted); empty means all. */
   getRequirements(page: number = 1, status: string = '', search: string = '',
                   filters: { [key: string]: string } = {}, sort: string = ''): Observable<any> {
-    let params = new HttpParams().set('page', String(page));
+    let params = new HttpParams().set('page', String(page)).set('view', 'compact');
     if (status) { params = params.set('status', status); }
     if (search.trim()) { params = params.set('search', search.trim()); }
     for (const [key, value] of Object.entries(filters)) {
