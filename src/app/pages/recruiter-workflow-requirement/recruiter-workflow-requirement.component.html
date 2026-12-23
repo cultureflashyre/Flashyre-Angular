@@ -388,8 +388,8 @@
             <span>Uploaded</span>
           </div>
           <button type="button" class="dropzone-btn" *ngIf="isEditMode && existingFileUrl && !selectedFile && userType !== 'client'" (click)="downloadJd($any(currentRequirementId))">Download</button>
-          <input type="file" id="file-upload-input" (change)="onFileSelected($event)" accept=".pdf,.doc,.docx,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" style="display: none" />
-          <button type="button" class="dropzone-btn" onclick="document.getElementById('file-upload-input').click()">
+          <input type="file" #jdInput (change)="onFileSelected($event)" accept=".pdf,.doc,.docx,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" style="display: none" />
+          <button type="button" class="dropzone-btn" (click)="jdInput.click()">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/></svg>
             Upload File
           </button>
