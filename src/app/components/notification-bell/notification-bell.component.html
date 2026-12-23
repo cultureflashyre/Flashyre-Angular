@@ -33,7 +33,7 @@
           <div *ngFor="let item of myExports" class="notif-item" [class.unread-item]="isUnread({ created_at: item.ready_at })">
             <div class="notif-item-icon success">✅</div>
             <div class="notif-item-content">
-              <div class="notif-item-title"><strong>Candidate export ready</strong></div>
+              <div class="notif-item-title"><strong>{{ item.scope === 'needs_info' ? 'Needs info' : 'Candidate' }} export ready</strong></div>
               <div class="notif-item-meta">
                 <span class="meta-tag">{{ item.candidate_count }} candidates</span>
                 <span class="meta-sep">•</span>

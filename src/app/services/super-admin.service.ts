@@ -3,7 +3,11 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { environment } from '../../environments/environment';
 
+/** Everyone (two sheets), or only the people on the Needs info tab. */
+export type ExportScope = 'all' | 'needs_info';
+
 export interface CandidateExport {
+  scope?: ExportScope;
   id: string;
   status: 'PREPARING' | 'READY' | 'FAILED' | 'EXPIRED';
   candidate_count: number;
@@ -66,8 +70,8 @@ export class SuperAdminService {
   }
 
   /** The full candidate export is built in the background: start it, watch it, then download it. */
-  startCandidateExport(): Observable<CandidateExport> {
-    return this.http.post<CandidateExport>(this.apiUrl + 'export-candidates/', {});
+  startCandidateExport(scope: ExportScope): Observable<CandidateExport> {
+    return this.http.post<CandidateExport>(this.apiUrl + 'export-candidates/', { scope });
   }
 
   getCandidateExports(): Observable<CandidateExport[]> {

@@ -126,6 +126,13 @@ export class RecruiterWorkflowCandidate implements OnInit, OnDestroy, AfterViewI
   /** The list requests in flight; a newer one cancels the older. */
   private peopleRequest?: Subscription;
   private registeredRequest?: Subscription;
+  private intakeRequest?: Subscription;
+  private knownSkillsRequest?: Subscription;
+  /** The last request for the Needs info list failed. */
+  intakeError = false;
+  private wantedIntakePage = 1;
+  private loadedIntake = '';
+  private loadedIntakeQuery = '';
   /** Order of the lists by date added; the server sorts so it holds across pages. */
   serverSort: 'newest' | 'oldest' = 'newest';
   registeredCandidates: RegisteredUser[] = [];
@@ -390,7 +397,7 @@ export class RecruiterWorkflowCandidate implements OnInit, OnDestroy, AfterViewI
     this.isRecruiterUser = localStorage.getItem('userType') === 'recruiter';
     this.isAdminUser = this.isSuperUser || localStorage.getItem('userType') === 'admin';
     this.currentUserId = String(localStorage.getItem('user_id') || localStorage.getItem('userId') || '');
-    this.subscriptions.add(this.intakeSearch$.pipe(debounceTime(300)).subscribe(() => this.loadIntake(1)));
+    this.subscriptions.add(this.intakeSearch$.pipe(debounceTime(300)).subscribe(() => this.searchIntake()));
     this.subscriptions.add(this.sourcedSearch$.pipe(debounceTime(300)).subscribe(() => this.searchSourced()));
     this.subscriptions.add(this.registeredSearch$.pipe(debounceTime(300)).subscribe(() => this.loadRegisteredUsers(1)));
     this.loadIntakeSummary();
@@ -495,6 +502,8 @@ export class RecruiterWorkflowCandidate implements OnInit, OnDestroy, AfterViewI
     this.pollSubscription?.unsubscribe();
     this.peopleRequest?.unsubscribe();
     this.registeredRequest?.unsubscribe();
+    this.intakeRequest?.unsubscribe();
+    this.knownSkillsRequest?.unsubscribe();
   }
   // =========================================================
   // TAB & DATA LOADING LOGIC
@@ -505,7 +514,8 @@ export class RecruiterWorkflowCandidate implements OnInit, OnDestroy, AfterViewI
 
     if (tab === 'needs_info') {
       this.isAllSelected = false;
-      if (!this.hasIntakeLoaded && !this.isIntakeLoading) {
+      // filters typed on another tab apply here too
+      if (!this.isIntakeLoading && (!this.hasIntakeLoaded || this.loadedIntake !== this.intakeKey())) {
         this.loadIntake(1);
       }
       return;
@@ -756,7 +766,7 @@ export class RecruiterWorkflowCandidate implements OnInit, OnDestroy, AfterViewI
 
   toggleSelectAllIntake(event: Event): void {
     const checked = (event.target as HTMLInputElement).checked;
-    this.intakePeople.forEach(p => p.selected = checked);
+    this.displayIntakePeople.forEach(p => p.selected = checked);
   }
 
   /** Updates the shown rating of a person in whichever lists they appear. */
@@ -775,19 +785,27 @@ export class RecruiterWorkflowCandidate implements OnInit, OnDestroy, AfterViewI
   }
 
   loadIntake(page: number = 1): void {
+    this.intakeRequest?.unsubscribe();
     this.isIntakeLoading = true;
-    this.intakePage = page;
-    this.candidateService.getPeople({
+    this.intakeError = false;
+    this.wantedIntakePage = page;
+    this.loadedIntake = this.intakeKey();
+    this.loadedIntakeQuery = this.searchQuery.trim();
+    this.intakeRequest = this.candidateService.getPeople({
+      ...this.filterParams(),
       page,
       status: 'incomplete',
-      sort: this.serverSort,
+      sort: this.listSort(),
       missing: this.intakeMissingFilter || undefined,
       q: this.searchQuery.trim() || undefined,
+      skills: this.skillSearchTerms(),
+      includeSuggested: this.includeSuggested,
       formId: this.formIdFilter,
       unverified: this.intakeUnverifiedOnly,
     }).subscribe({
       next: (response: any) => {
         const data: any[] = response.results || response;
+        this.intakePage = page;
         this.intakeTotal = response.count ?? data.length;
         this.intakePages = Math.max(1, Math.ceil(this.intakeTotal / 30));
         this.intakePeople = data.map(p => this.toRow(p));
@@ -795,10 +813,45 @@ export class RecruiterWorkflowCandidate implements OnInit, OnDestroy, AfterViewI
         this.hasIntakeLoaded = true;
       },
       error: () => {
+        this.loadedIntake = '';
+        this.intakeError = true;
         this.isIntakeLoading = false;
         this.hasIntakeLoaded = true;
-        this.showAlert('Could not load the Needs info list.', ['Close']);
       }
+    });
+  }
+
+  retryIntake(): void {
+    this.loadIntake(this.wantedIntakePage);
+  }
+
+  /** The delayed search of the Needs info tab; Enter may already have asked for what is typed. */
+  searchIntake(): void {
+    if (this.searchQuery.trim() === this.loadedIntakeQuery && this.intakeKey() === this.loadedIntake) { return; }
+    this.loadIntake(1);
+  }
+
+  private intakeKey(): string {
+    return JSON.stringify([this.sourcedKey(), this.intakeMissingFilter, this.intakeUnverifiedOnly, this.formIdFilter]);
+  }
+
+  /** The Needs info rows the rating filters let through. */
+  get displayIntakePeople(): any[] {
+    return this.intakePeople.filter(person => this.passesRatingFilters(person));
+  }
+
+  private passesRatingFilters(row: any): boolean {
+    if (this.filterUnrated) { return !row?.latest_rating_score; }
+    if (this.filterOverallRating) {
+      const score = row?.latest_rating_score;
+      if (!score || score < Number(this.filterOverallRating)) { return false; }
+    }
+    if (!this.activeCriteriaFilters?.length) { return true; }
+    const breakdown = row?.latest_rating_breakdown;
+    // Must meet ALL applied criteria filters
+    return !!breakdown && this.activeCriteriaFilters.every(filter => {
+      const value = breakdown[filter.key];
+      return value !== undefined && value !== null && Number(value) >= filter.minScore;
     });
   }
 
@@ -961,11 +1014,11 @@ export class RecruiterWorkflowCandidate implements OnInit, OnDestroy, AfterViewI
   }
 
   private sourcedKey(): string {
-    return JSON.stringify([this.filterParams(), this.skillSearchTerms(), this.includeSuggested]);
+    return JSON.stringify([this.filterParams(), this.skillSearchTerms(), this.includeSuggested, this.listSort()]);
   }
 
   private registeredKey(): string {
-    return JSON.stringify(this.filterParams());
+    return JSON.stringify([this.filterParams(), this.listSort()]);
   }
 
   private serverFiltersChanged(): boolean {
@@ -978,6 +1031,8 @@ export class RecruiterWorkflowCandidate implements OnInit, OnDestroy, AfterViewI
       this.loadCandidates(1);
     } else if (this.activeTab === 'registered' && this.registeredKey() !== this.loadedRegistered) {
       this.loadRegisteredUsers(1);
+    } else if (this.activeTab === 'needs_info') {
+      if (this.intakeKey() !== this.loadedIntake) { this.loadIntake(1); }
     } else {
       this.applyFiltersAndSort();
     }
@@ -1005,33 +1060,7 @@ export class RecruiterWorkflowCandidate implements OnInit, OnDestroy, AfterViewI
     let candidates: any[] = isSourced ? [...this.masterCandidates] : [...this.registeredCandidates];
 
     // --- RATING FILTERS ---
-    if (this.filterUnrated) {
-      candidates = candidates.filter(c => {
-        const score = isSourced ? c.latest_rating_score : c.sourced_data?.latest_rating_score;
-        return !score;
-      });
-    } else {
-      if (this.filterOverallRating) {
-        const target = Number(this.filterOverallRating);
-        candidates = candidates.filter(c => {
-          const score = isSourced ? c.latest_rating_score : c.sourced_data?.latest_rating_score;
-          return score && score >= target;
-        });
-      }
-
-      if (this.activeCriteriaFilters.length > 0) {
-        candidates = candidates.filter(c => {
-          const breakdown = isSourced ? c.latest_rating_breakdown : c.sourced_data?.latest_rating_breakdown;
-          if (!breakdown) return false;
-
-          // Must meet ALL applied active criteria filters
-          return this.activeCriteriaFilters.every(filter => {
-            const val = breakdown[filter.key];
-            return val !== undefined && val !== null && Number(val) >= filter.minScore;
-          });
-        });
-      }
-    }
+    candidates = candidates.filter(c => this.passesRatingFilters(isSourced ? c : c.sourced_data));
 
     // 2. Assign Back to Display Array
     if (isSourced) {
@@ -1133,14 +1162,12 @@ export class RecruiterWorkflowCandidate implements OnInit, OnDestroy, AfterViewI
     // The server sorts, so the order holds across all pages
     if (this.currentSort === 'newest' || this.currentSort === 'oldest') {
       this.serverSort = this.currentSort;
-      if (this.activeTab === 'needs_info') {
-        this.loadIntake(1);
-        return;
-      }
     }
-    if (this.activeTab === 'sourced') {
+    if (this.activeTab === 'needs_info') {
+      this.loadIntake(1);
+    } else if (this.activeTab === 'sourced') {
       this.loadCandidates(1);
-    } else if (this.activeTab === 'registered') {
+    } else {
       this.loadRegisteredUsers(1);
     }
   }
@@ -1175,7 +1202,9 @@ export class RecruiterWorkflowCandidate implements OnInit, OnDestroy, AfterViewI
   }
 
   deleteSelected(): void {
-    const selectedCandidates = this.masterCandidates.filter(c => c.selected && c.id);
+    const onIntake = this.activeTab === 'needs_info';
+    const rows: any[] = onIntake ? this.displayIntakePeople : this.masterCandidates;
+    const selectedCandidates = rows.filter(c => c.selected && c.id);
     if (selectedCandidates.length === 0) {
       this.showAlert('Please select at least one candidate to delete.', ['Close']);
       return;
@@ -1200,8 +1229,9 @@ export class RecruiterWorkflowCandidate implements OnInit, OnDestroy, AfterViewI
         const successCount = selectedCandidates.length - failedIds.length;
         this.showAlert(`${successCount} candidate(s) successfully deleted.`, ['Close']);
 
-        if (this.masterCandidates.length === successCount && this.currentPage > 1) {
-          this.currentPage = this.currentPage - 1;
+        if (rows.length === successCount) {   // the page is now empty
+          if (onIntake) { this.intakePage = Math.max(1, this.intakePage - 1); }
+          else { this.currentPage = Math.max(1, this.currentPage - 1); }
         }
         this.refreshAfterChange();
       });
@@ -2204,7 +2234,7 @@ export class RecruiterWorkflowCandidate implements OnInit, OnDestroy, AfterViewI
 
   openAddToWorkflowModal() {
     // Candidates and people from Needs info can be mixed in one selection
-    const rows: any[] = this.activeTab === 'needs_info' ? this.intakePeople : this.masterCandidates;
+    const rows: any[] = this.activeTab === 'needs_info' ? this.displayIntakePeople : this.masterCandidates;
     const chosenRows = rows.filter(r => r.selected);
     if (chosenRows.length === 0) {
       this.showAlert("Please select at least one candidate.", ["Close"]);
@@ -2244,7 +2274,7 @@ export class RecruiterWorkflowCandidate implements OnInit, OnDestroy, AfterViewI
 
     this.isActionLoading = true;
 
-    const rows: any[] = this.activeTab === 'needs_info' ? this.intakePeople : this.masterCandidates;
+    const rows: any[] = this.activeTab === 'needs_info' ? this.displayIntakePeople : this.masterCandidates;
     const chosen = rows.filter(r => r.selected && r.id);
     const selectedIds = chosen.filter(r => !this.isIntakeRow(r)).map(r => r.id as number);
     const intakeIds = chosen.filter(r => this.isIntakeRow(r)).map(r => r.id as number);
@@ -2324,12 +2354,13 @@ export class RecruiterWorkflowCandidate implements OnInit, OnDestroy, AfterViewI
   exportCandidatesData(): void {
     if (!this.isSuperUser) return;
     this.isExportingCandidates = true;
-    this.approvalNotificationService.startCandidateExport().subscribe({
+    this.approvalNotificationService
+      .startCandidateExport(this.activeTab === 'needs_info' ? 'needs_info' : 'all').subscribe({
       next: () => this.showAlert('Your export is being prepared. The notification bell will offer the download when it is ready.', ['Close']),
       error: (err) => {
         console.error('Export error:', err);
         this.isExportingCandidates = false;
-        this.showAlert('Failed to start the candidate export.', ['Close']);
+        this.showAlert(err?.error?.error || 'Failed to start the candidate export.', ['Close']);
       }
     });
   }
@@ -2599,16 +2630,29 @@ export class RecruiterWorkflowCandidate implements OnInit, OnDestroy, AfterViewI
 
   /** Enter in the search box: the text becomes a skill pill, and the box is ready for the next one. */
   onSearchEnter(): void {
-    if (this.activeTab !== 'sourced') { return; }
-    const typed = this.searchQuery.split(',').map(s => s.trim()).filter(Boolean);
+    if (this.activeTab === 'registered') { return; }
+    const text = this.searchQuery;
+    const typed = text.split(',').map(s => s.trim()).filter(Boolean);
     if (!typed.length) { return; }
-    const terms = this.skillSearchTerms();
-    for (const skill of typed) {
-      if (!terms.some(t => t.toLowerCase() === skill.toLowerCase())) { terms.push(skill); }
-    }
-    this.searchQuery = '';
-    this.setSkillTerms(terms);
-    this.loadCandidates(1);
+    this.knownSkillsRequest?.unsubscribe();
+    this.knownSkillsRequest = this.candidateService.getKnownSkills(typed).subscribe({
+      next: ({ known }) => {
+        // typed on since Enter, or nothing here is a skill: it stays an ordinary search
+        if (this.searchQuery !== text || !known.length) { return; }
+        const terms = this.skillSearchTerms();
+        for (const skill of known) {
+          if (!terms.some(t => t.toLowerCase() === skill.toLowerCase())) { terms.push(skill); }
+        }
+        this.searchQuery = typed.filter(t => !known.includes(t)).join(', ');
+        this.setSkillTerms(terms);
+        if (this.activeTab === 'needs_info') {
+          this.loadIntake(1);
+        } else if (this.activeTab === 'sourced') {
+          this.loadCandidates(1);
+        }
+      },
+      error: () => { /* the ordinary search of the typed text still runs */ }
+    });
   }
 
   private setSkillTerms(terms: string[]): void {

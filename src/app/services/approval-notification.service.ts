@@ -4,7 +4,7 @@ import { BehaviorSubject, Subject, Observable, Subscription, timer } from 'rxjs'
 import { tap } from 'rxjs/operators';
 import { environment } from 'src/environments/environment';
 import { RecruiterWorkflowBulkImportService } from './recruiter-workflow-bulk-import.service';
-import { CandidateExport, SuperAdminService } from './super-admin.service';
+import { CandidateExport, ExportScope, SuperAdminService } from './super-admin.service';
 import { tokenStore } from '../utils/token-store';
 
 export interface ToastMessage {
@@ -607,8 +607,8 @@ export class ApprovalNotificationService implements OnDestroy {
   }
 
   /** Starts the background export; the bell reports it when the file is ready. */
-  public startCandidateExport(): Observable<CandidateExport> {
-    return this.injector.get(SuperAdminService).startCandidateExport().pipe(
+  public startCandidateExport(scope: ExportScope): Observable<CandidateExport> {
+    return this.injector.get(SuperAdminService).startCandidateExport(scope).pipe(
       tap(started => {
         this.preparingExportIds.add(started.id);
         this.exportPreparing$.next(true);
@@ -645,7 +645,8 @@ export class ApprovalNotificationService implements OnDestroy {
       } else if (this.preparingExportIds.delete(item.id)) {
         if (item.status === 'READY') {
           this.playGentleChime();
-          this.showToast('✅ Candidate export ready', `The export of ${item.candidate_count} candidates is ready.`,
+          const what = item.scope === 'needs_info' ? 'Needs info' : 'Candidate';
+          this.showToast(`✅ ${what} export ready`, `The export of ${item.candidate_count} candidates is ready.`,
             'success', 'Download', () => this.downloadExport(item.id), false);
         } else if (item.status === 'FAILED') {
           this.showToast('❌ Candidate export failed', 'The export could not be built. Please try again.', 'error');

@@ -275,7 +275,7 @@
 }
 
 .search input {
-  width: 260px;
+  width: 300px;
   height: 36px;
   padding: 0 12px 0 36px;
   border: 1px solid var(--line);
@@ -2754,4 +2754,15 @@
   color: #b91c1c;
   background: #fef2f2;
   border-bottom: 1px solid #fecaca;
+}
+
+/* Shown under the search box while something is typed */
+.search-hint {
+  position: absolute;
+  top: calc(100% + 2px);
+  left: 2px;
+  font-size: 11px;
+  color: #64748b;
+  white-space: nowrap;
+  pointer-events: none;
 }

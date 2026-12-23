@@ -287,7 +287,7 @@ export interface PeopleQuery {
   status?: 'all' | 'incomplete' | 'complete';
   sort?: 'newest' | 'oldest' | 'a-z' | 'z-a';
   missing?: string;
-  /** Name, e-mail or phone. */
+  /** Name, e-mail, phone or skill. */
   q?: string;
   /** The wider search of the ATS "Add Candidate" box: also skill, location and sourcer. */
   find?: string;
@@ -411,6 +411,12 @@ export class RecruiterWorkflowCandidateService {
   }
 
   // ---- Candidates and Needs info people in one list ----
+  /** Which of these are skills: only those become a pill in the search box. */
+  getKnownSkills(terms: string[]): Observable<{ known: string[] }> {
+    return this.http.get<{ known: string[] }>(
+      `${this.apiUrl}api/candidate-intake/skills/known/?skills=${encodeURIComponent(terms.join(','))}`);
+  }
+
   getPeople(opts: PeopleQuery = {}): Observable<any> {
     const params: string[] = [`page=${opts.page || 1}`, `status=${opts.status || 'all'}`,
       ...this.filterParams({ ...opts, sort: opts.sort || 'newest' })];

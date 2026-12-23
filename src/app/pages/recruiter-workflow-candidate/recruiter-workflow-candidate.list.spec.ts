@@ -21,6 +21,7 @@ describe('RecruiterWorkflowCandidate: server-side lists', () => {
       activeCriteriaFilters: [], masterCandidates: [], registeredCandidates: [], displayCandidates: [],
       displayRegisteredCandidates: [], currentPage: 1, shownPage: 1, totalPages: 1,
       registeredPage: 1, registeredTotal: 0, hasRegisteredLoaded: false,
+      intakePeople: [], intakeMissingFilter: '', intakeUnverifiedOnly: false, intakePage: 1,
     });
     c.toRow = (p: any) => p;
     c.updateSelectAllState = () => {};
@@ -28,6 +29,7 @@ describe('RecruiterWorkflowCandidate: server-side lists', () => {
     asked = [];
     c.candidateService = {
       getPeople: (opts: any) => { asked.push(opts); return page(['Priya', 'Amit']); },
+      getKnownSkills: (terms: string[]) => of({ known: terms.filter(t => !['asha', 'sam'].includes(t)) }),
       getRegisteredCandidates: (opts: any) => { asked.push(opts); return of({ count: 31, results: [] }); },
     };
   });
@@ -112,5 +114,63 @@ describe('RecruiterWorkflowCandidate: server-side lists', () => {
     c.searchQuery = 'asha';
     c.searchSourced();
     expect(asked.length).toBe(2);
+  });
+
+  it('Enter on a word that is not a skill keeps it as an ordinary search', () => {
+    c.searchQuery = 'asha';
+    c.onSearchEnter();
+    expect(c.searchQuery).toBe('asha');
+    expect(c.skillSearchTerms()).toEqual([]);
+    expect(asked.length).toBe(0);   // the delayed search of the typed text does the asking
+  });
+
+  it('Enter on a skill and a name makes a pill of the skill only', () => {
+    c.searchQuery = 'java, asha';
+    c.onSearchEnter();
+    expect(c.skillSearchTerms()).toEqual(['java']);
+    expect(c.searchQuery).toBe('asha');
+  });
+
+  it('an answer that arrives after more typing changes nothing', () => {
+    const answer = new Subject<any>();
+    c.candidateService.getKnownSkills = () => answer;
+    c.searchQuery = 'java';
+    c.onSearchEnter();
+    c.searchQuery = 'javas';
+    answer.next({ known: ['java'] });
+    expect(c.searchQuery).toBe('javas');
+    expect(c.skillSearchTerms()).toEqual([]);
+  });
+
+  it('the Needs info tab sends the search, pills, filters and A to Z to the server', () => {
+    c.activeTab = 'needs_info';
+    c.searchQuery = 'java';
+    c.onSearchEnter();
+    c.filterForm.patchValue({ location: 'Pune' });
+    c.currentSort = 'a-z';
+    c.searchQuery = 'asha';
+    c.loadIntake(1);
+    expect(asked[asked.length - 1]).toEqual(jasmine.objectContaining(
+      { status: 'incomplete', q: 'asha', skills: ['java'], location: 'Pune', sort: 'a-z' }));
+  });
+
+  it('a failed Needs info load is reported and Retry asks for the wanted page', () => {
+    c.activeTab = 'needs_info';
+    c.candidateService.getPeople = () => throwError(() => new Error('down'));
+    c.loadIntake(2);
+    expect(c.intakeError).toBeTrue();
+    c.candidateService.getPeople = (o: any) => { asked.push(o); return page(['Half']); };
+    c.retryIntake();
+    expect(asked[0].page).toBe(2);
+    expect(c.intakeError).toBeFalse();
+  });
+
+  it('rating filters apply to Needs info, and select all and delete follow what is shown', () => {
+    c.activeTab = 'needs_info';
+    c.intakePeople = [{ id: 1, latest_rating_score: 4 }, { id: 2, latest_rating_score: 1 }];
+    c.filterOverallRating = '3';
+    expect(c.displayIntakePeople.map((p: any) => p.id)).toEqual([1]);
+    c.toggleSelectAllIntake({ target: { checked: true } });
+    expect(c.intakePeople[1].selected).toBeFalsy();
   });
 });

@@ -149,7 +149,7 @@ describe('RecruiterWorkflowCandidate: Needs info and permissions', () => {
       c.sortCandidates({ target: { value: 'a-z' } } as any);
       c.activeTab = 'sourced';
       c.sortCandidates({ target: { value: 'z-a' } } as any);
-      expect(calls).toEqual(['candidates:1:oldest', 'intake:1:newest', 'candidates:1:newest']);
+      expect(calls).toEqual(['candidates:1:oldest', 'intake:1:newest', 'intake:1:newest', 'candidates:1:newest']);
     });
 
     it('splits a mixed selection into candidate ids and Needs info ids when adding to a pipeline', () => {

@@ -121,7 +121,8 @@
             <!-- Search -->
             <div class="search">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-              <input type="text" [placeholder]="activeTab === 'sourced' ? 'Search, or press Enter to add a skill' : 'Search candidates...'" [(ngModel)]="searchQuery" (ngModelChange)="onSearchChange()" (keydown.enter)="onSearchEnter()" />
+              <input type="text" [placeholder]="activeTab === 'registered' ? 'Search by name or email' : 'Search by name, email, phone or skill'" [(ngModel)]="searchQuery" (ngModelChange)="onSearchChange()" (keydown.enter)="onSearchEnter()" />
+              <span class="search-hint" *ngIf="searchQuery && activeTab !== 'registered'">Press Enter to add a skill as a filter</span>
             </div>
 
             <!-- Filter -->
@@ -248,13 +249,13 @@
             </select>
 
             <!-- Delete (Super Admin) -->
-            <button *ngIf="isSuperUser && activeTab === 'sourced'" class="btn danger" (click)="deleteSelected()" [disabled]="isDeleting">
+            <button *ngIf="isSuperUser && activeTab !== 'registered'" class="btn danger" (click)="deleteSelected()" [disabled]="isDeleting">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
               {{ isDeleting ? 'Deleting...' : 'Delete' }}
             </button>
 
             <!-- Export (Super Admin) -->
-            <button *ngIf="isSuperUser && activeTab === 'sourced'" class="btn good" (click)="exportCandidatesData()" [disabled]="isExportingCandidates">
+            <button *ngIf="isSuperUser && activeTab !== 'registered'" class="btn good" (click)="exportCandidatesData()" [disabled]="isExportingCandidates">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
               {{ isExportingCandidates ? 'Preparing…' : 'Export' }}
             </button>
@@ -290,6 +291,11 @@
         <div class="load-error" role="alert" *ngIf="activeTab === 'registered' && registeredError">
           <span>Could not load registered users.</span>
           <button type="button" class="btn" (click)="retryRegistered()">Retry</button>
+        </div>
+
+        <div class="load-error" role="alert" *ngIf="activeTab === 'needs_info' && intakeError">
+          <span>Could not load the Needs info list.</span>
+          <button type="button" class="btn" (click)="retryIntake()">Retry</button>
         </div>
 
         <!-- ============================================ -->
@@ -659,7 +665,7 @@
           </div>
 
           <ng-container *ngIf="!isIntakeLoading">
-            <div class="table-wrapper" *ngIf="intakePeople.length > 0; else noIntake">
+            <div class="table-wrapper" *ngIf="displayIntakePeople.length > 0; else noIntake">
               <table class="table">
                 <thead>
                   <tr>
@@ -673,7 +679,7 @@
                   </tr>
                 </thead>
                 <tbody>
-                  <tr *ngFor="let person of intakePeople; trackBy: rowKey">
+                  <tr *ngFor="let person of displayIntakePeople; trackBy: rowKey">
                     <td data-label="">
                       <input type="checkbox" class="checkbox" [(ngModel)]="person.selected" />
                     </td>
@@ -742,9 +748,15 @@
             </div>
 
             <ng-template #noIntake>
-              <div class="empty">
-                <h3>Nobody is waiting for more information</h3>
-                <p>People who apply or are imported without all seven mandatory fields will show up here.</p>
+              <div class="empty" *ngIf="!intakeError">
+                <ng-container *ngIf="getActiveFilterChips().length === 0 && !intakeMissingFilter && !intakeUnverifiedOnly; else intakeFilteredOut">
+                  <h3>Nobody is waiting for more information</h3>
+                  <p>People who apply or are imported without all seven mandatory fields will show up here.</p>
+                </ng-container>
+                <ng-template #intakeFilteredOut>
+                  <h3>No Matches Found</h3>
+                  <p>Nobody on this list matches your search or filters.</p>
+                </ng-template>
               </div>
             </ng-template>
           </ng-container>
