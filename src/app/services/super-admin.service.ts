@@ -3,6 +3,15 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { environment } from '../../environments/environment';
 
+export interface CandidateExport {
+  id: string;
+  status: 'PREPARING' | 'READY' | 'FAILED' | 'EXPIRED';
+  candidate_count: number;
+  created_at: string;
+  ready_at: string | null;
+  expires_at: string;
+}
+
 @Injectable({ providedIn: 'root' })
 export class SuperAdminService {
   private apiUrl = environment.apiUrl + 'api/super-admin/';
@@ -56,8 +65,17 @@ export class SuperAdminService {
     return params;
   }
 
-  exportCandidates(): Observable<Blob> {
-    return this.http.get(this.apiUrl + 'export-candidates/', { responseType: 'blob' });
+  /** The full candidate export is built in the background: start it, watch it, then download it. */
+  startCandidateExport(): Observable<CandidateExport> {
+    return this.http.post<CandidateExport>(this.apiUrl + 'export-candidates/', {});
+  }
+
+  getCandidateExports(): Observable<CandidateExport[]> {
+    return this.http.get<CandidateExport[]>(this.apiUrl + 'export-candidates/');
+  }
+
+  downloadCandidateExport(id: string): Observable<Blob> {
+    return this.http.get(`${this.apiUrl}export-candidates/${id}/download/`, { responseType: 'blob' });
   }
 
   exportRequirements(): Observable<Blob> {

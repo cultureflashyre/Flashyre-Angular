@@ -463,10 +463,10 @@ describe('PublicApplyComponent', () => {
     }));
   });
 
-  it('refuses a resume over 1 MB, the most the backend takes', () => {
-    const file = new File([new Uint8Array(2 * 1024 * 1024)], 'cv.pdf');
+  it('refuses a resume over 2 MB, the most the backend takes', () => {
+    const file = new File([new Uint8Array(2 * 1024 * 1024 + 1)], 'cv.pdf');
     component.onFileSelected({ target: { files: [file], value: '' } } as unknown as Event);
-    expect(component.fileError).toBe('File size exceeds the 1MB limit.');
+    expect(component.fileError).toBe('File size exceeds the 2MB limit.');
     expect(component.selectedFile).toBeNull();
   });
 });

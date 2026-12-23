@@ -10,9 +10,9 @@
   <div class="main-content">
 
     <!-- LOADING OVERLAY -->
-    <div *ngIf="isPageLoading || isActionLoading" class="page-loading-overlay">
+    <div *ngIf="isActionLoading" class="page-loading-overlay">
       <div class="round-loader"></div>
-      <p>{{ isPageLoading ? 'Loading...' : 'Processing...' }}</p>
+      <p>Processing...</p>
     </div>
 
     <!-- TOPBAR -->
@@ -109,7 +109,7 @@
             </button>
             <button class="tab" [class.active]="activeTab === 'registered'" (click)="setActiveTab('registered')">
               Registered Users
-              <span class="tab-count">{{ registeredCandidates.length }}</span>
+              <span class="tab-count">{{ registeredTotal }}</span>
             </button>
             <button class="tab" [class.active]="activeTab === 'needs_info'" (click)="setActiveTab('needs_info')">
               Needs info
@@ -121,7 +121,7 @@
             <!-- Search -->
             <div class="search">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-              <input type="text" placeholder="Search candidates..." [(ngModel)]="searchQuery" (ngModelChange)="onSearchChange()" />
+              <input type="text" [placeholder]="activeTab === 'sourced' ? 'Search, or press Enter to add a skill' : 'Search candidates...'" [(ngModel)]="searchQuery" (ngModelChange)="onSearchChange()" (keydown.enter)="onSearchEnter()" />
             </div>
 
             <!-- Filter -->
@@ -256,7 +256,7 @@
             <!-- Export (Super Admin) -->
             <button *ngIf="isSuperUser && activeTab === 'sourced'" class="btn good" (click)="exportCandidatesData()" [disabled]="isExportingCandidates">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-              {{ isExportingCandidates ? 'Exporting...' : 'Export' }}
+              {{ isExportingCandidates ? 'Preparing…' : 'Export' }}
             </button>
 
             <!-- Add to ATS -->
@@ -275,12 +275,21 @@
         <!-- Filter Chips -->
         <div class="filter-chips" *ngIf="getActiveFilterChips().length > 0">
           <span class="chip-label">Active filters:</span>
-          <div *ngFor="let chip of getActiveFilterChips()" class="chip">
+          <div *ngFor="let chip of getActiveFilterChips(); trackBy: trackChip" class="chip">
             {{ chip.label }}: {{ chip.value }}
-            <button class="chip-x" (click)="removeFilterChip(chip.key)">
+            <button type="button" class="chip-x" [attr.aria-label]="'Remove ' + chip.label + ' ' + chip.value" (click)="removeFilterChip(chip.key)">
               <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
             </button>
           </div>
+        </div>
+
+        <div class="load-error" role="alert" *ngIf="activeTab === 'sourced' && loadError">
+          <span>Could not load candidates.<ng-container *ngIf="masterCandidates.length"> The list below is from before.</ng-container></span>
+          <button type="button" class="btn" (click)="retryLoad()">Retry</button>
+        </div>
+        <div class="load-error" role="alert" *ngIf="activeTab === 'registered' && registeredError">
+          <span>Could not load registered users.</span>
+          <button type="button" class="btn" (click)="retryRegistered()">Retry</button>
         </div>
 
         <!-- ============================================ -->
@@ -592,10 +601,17 @@
 
             <!-- No Data Template -->
             <ng-template #noData>
-              <div class="empty" *ngIf="hasSourcedLoaded && !isSourcedLoading">
+              <div class="empty" *ngIf="hasSourcedLoaded && !isSourcedLoading && !loadError">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="18" y1="8" x2="23" y2="13"/><line x1="23" y1="8" x2="18" y2="13"/></svg>
-                <h3>No Candidate Profiles Found</h3>
-                <p>Get started by adding a new candidate profile.</p>
+                <ng-container *ngIf="getActiveFilterChips().length === 0; else filteredOut">
+                  <h3>No Candidate Profiles Found</h3>
+                  <p>Get started by adding a new candidate profile.</p>
+                </ng-container>
+                <ng-template #filteredOut>
+                  <h3>No Matches Found</h3>
+                  <p>No candidates match your current filter criteria.</p>
+                  <button (click)="clearFilters()" class="btn" style="margin-top: 16px;">Clear Filters</button>
+                </ng-template>
               </div>
             </ng-template>
           </ng-container>
@@ -622,8 +638,24 @@
             </label>
           </div>
 
-          <div class="table-wrapper" *ngIf="isIntakeLoading">
-            <div class="empty"><h3>Loading...</h3></div>
+          <div class="table-wrapper" *ngIf="isIntakeLoading" aria-hidden="true">
+            <table class="table skeleton-table">
+              <tbody>
+                <tr *ngFor="let i of [1,2,3,4,5]">
+                  <td><div class="skeleton-box sm"></div></td>
+                  <td>
+                    <div style="display:flex; align-items:center; gap:12px;">
+                      <div class="skeleton-avatar"></div>
+                      <div class="skeleton-box md"></div>
+                    </div>
+                  </td>
+                  <td><div class="skeleton-box md"></div></td>
+                  <td><div class="skeleton-box lg"></div></td>
+                  <td><div class="skeleton-box sm"></div></td>
+                  <td><div class="skeleton-box sm"></div></td>
+                </tr>
+              </tbody>
+            </table>
           </div>
 
           <ng-container *ngIf="!isIntakeLoading">
@@ -847,10 +879,17 @@
                   </tbody>
                 </table>
               </div>
+              <div class="pagination" *ngIf="registeredPages > 1">
+                <span class="pagination-info">Page {{ registeredPage }} of {{ registeredPages }}</span>
+                <div class="pagination-controls">
+                  <button class="page-btn" (click)="loadRegisteredUsers(registeredPage - 1)" [disabled]="registeredPage <= 1">Prev</button>
+                  <button class="page-btn" (click)="loadRegisteredUsers(registeredPage + 1)" [disabled]="registeredPage >= registeredPages">Next</button>
+                </div>
+              </div>
             </ng-container>
 
             <ng-template #noRegisteredData>
-              <div class="empty" *ngIf="hasRegisteredLoaded && !isRegisteredLoading">
+              <div class="empty" *ngIf="hasRegisteredLoaded && !isRegisteredLoading && !registeredError">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
                 <h3>No Registered Users Found</h3>
                 <p>There are currently no users registered as Candidates in the system.</p>
@@ -910,15 +949,7 @@
 
 <!-- FORM MODAL OVERLAY -->
 <div class="form-overlay" [ngClass]="{'open': formVisible}">
-  <div *ngIf="isParsingResume" class="parsing-overlay" style="z-index: 300; position: fixed; inset: 0; background: rgba(15,23,42,.7); display: flex; align-items: center; justify-content: center;">
-    <div class="parsing-content" style="text-align: center; color: white;">
-      <div class="ai-spinner" style="width: 56px; height: 56px; border: 3px solid rgba(255,255,255,.3); border-top-color: white; border-radius: 50%; animation: spin 0.7s linear infinite; margin: 0 auto 16px;"></div>
-      <p class="parsing-text" style="font-size: 18px; font-weight: 600; margin-bottom: 4px;">AI is analyzing the Resume...</p>
-      <p class="parsing-subtext" style="font-size: 14px; opacity: 0.8;">Extracting skills, experience, and contact details.</p>
-    </div>
-  </div>
-
-  <div class="form-card" (click)="$event.stopPropagation()">
+  <div class="form-card" [class.is-parsing]="isParsingResume" [attr.aria-busy]="isParsingResume" (click)="$event.stopPropagation()">
     <form [formGroup]="candidateForm" (ngSubmit)="onSubmit()" style="width: 100%; display: flex; flex-direction: column; height: 100%;">
       
       <!-- HEADER -->
@@ -938,6 +969,7 @@
 
       <!-- BODY -->
       <div class="form-body">
+        <div class="parsing-note" role="status" *ngIf="isParsingResume">Reading the resume. The fields fill in when it is done.</div>
         
         <!-- SECTION 1: RESUME UPLOAD -->
         <div class="form-section">
@@ -952,7 +984,7 @@
             <div class="dropzone-text">
               <div class="name">{{ selectedFileName || 'Drop candidate resume PDF or DOCX here' }}</div>
               <div class="meta" [ngClass]="{'error': showFileError}">
-                {{ showFileError ? 'Could not use this file.' : 'Optional · PDF or DOCX · Max 5 MB · AI will auto-fill the form fields below' }}
+                {{ showFileError ? 'Could not use this file.' : 'Optional · PDF or DOCX · Max 2 MB · AI will auto-fill the form fields below' }}
               </div>
             </div>
             <div class="file-status" *ngIf="selectedFileName" style="display:flex;">
@@ -1194,7 +1226,7 @@
         <div class="left"></div>
         <div class="right">
           <button type="button" class="btn ghost" (click)="onCancel()">Cancel</button>
-          <button type="submit" class="btn primary" [disabled]="isSubmitting">
+          <button type="submit" class="btn primary" [disabled]="isSubmitting || isParsingResume">
             <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
             {{ isSubmitting ? 'Submitting...' : (editingCandidateId ? 'Update' : 'Submit') }}
           </button>

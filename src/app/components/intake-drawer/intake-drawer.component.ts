@@ -14,7 +14,7 @@ import { LocationInputComponent } from '../location-input/location-input.compone
 import { PlaceEntry } from '../../services/location-autocomplete.service';
 
 /** Resume limit, as enforced by the server. */
-export const RESUME_MAX_BYTES = 1 * 1024 * 1024;
+export const RESUME_MAX_BYTES = 2 * 1024 * 1024;
 const RESUME_EXTENSIONS = ['pdf', 'doc', 'docx'];
 /** The resume status is polled every 3 s, up to 100 times (5 minutes). */
 const POLL_EVERY_MS = 3000;
@@ -108,7 +108,7 @@ const NO_TEXT_MESSAGE = 'The file has no readable text (it may be blank or a sca
               <input #fileInput type="file" class="file" accept=".pdf,.doc,.docx" (change)="onFilePicked($event)" />
               <button type="button" class="btn ghost" (click)="fileInput.click()" [disabled]="parsing || busy">
                 {{ resumeRef || resumeFile ? 'Replace resume' : 'Upload resume' }}</button>
-              <span class="hint">or drop a PDF, DOC or DOCX here (up to 1 MB)</span>
+              <span class="hint">or drop a PDF, DOC or DOCX here (up to 2 MB)</span>
             </ng-container>
           </div>
           <div class="reading" *ngIf="parsing" role="status"><span class="spinner"></span> Reading the resume…</div>
@@ -735,7 +735,7 @@ export class IntakeDrawerComponent implements OnChanges, OnDestroy {
       return;
     }
     if (file.size > RESUME_MAX_BYTES) {
-      this.setMessage('This file is larger than 1 MB. Please choose a smaller file.', true);
+      this.setMessage('This file is larger than 2 MB. Please choose a smaller file.', true);
       return;
     }
     if (file.size === 0) {

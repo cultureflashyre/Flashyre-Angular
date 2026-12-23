@@ -221,7 +221,7 @@ onProfilePictureSelected(event: any) {
     } else {
   // alert('Invalid file. Only PDF and Word documents (.pdf, .doc, .docx) allowed. Max size: 1MB.');
   this.alertRequested.emit({
-    message: 'Invalid file. Only PDF & Word documents are allowed. Maximum size is 1MB.',
+    message: 'Invalid file. Only PDF & Word documents are allowed. Maximum size is 2MB.',
     buttons: ['OK']
   });
   this.resumeInput.nativeElement.value = '';
@@ -236,7 +236,7 @@ onProfilePictureSelected(event: any) {
 
   validateResume(file: File): boolean {
     const allowedTypes = ['application/pdf', 'application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'];
-    const maxSize = 1 * 1024 * 1024; // 1MB
+    const maxSize = 2 * 1024 * 1024; // 2MB
     return allowedTypes.includes(file.type) && file.size <= maxSize;
   }
 

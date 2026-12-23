@@ -1438,7 +1438,8 @@
                 <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
               </div>
             </div>
-            <div *ngIf="filteredCandidates.length === 0" class="no-cands-found">
+            <div *ngIf="isLoadingCandidates" class="no-cands-found">Searching…</div>
+            <div *ngIf="!isLoadingCandidates && filteredCandidates.length === 0" class="no-cands-found">
               No candidates found matching '{{ candidateSearchTerm }}'.
             </div>
           </div>

@@ -281,6 +281,27 @@ export interface CandidateRating {
   created_at: string;
 }
 
+export interface PeopleQuery {
+  page?: number;
+  pageSize?: number;
+  status?: 'all' | 'incomplete' | 'complete';
+  sort?: 'newest' | 'oldest' | 'a-z' | 'z-a';
+  missing?: string;
+  /** Name, e-mail or phone. */
+  q?: string;
+  /** The wider search of the ATS "Add Candidate" box: also skill, location and sourcer. */
+  find?: string;
+  formId?: string | null;
+  unverified?: boolean;
+  skills?: string[];
+  includeSuggested?: boolean;
+  name?: string;
+  email?: string;
+  phone?: string;
+  location?: string;
+  maxCtc?: string;
+}
+
 @Injectable({
   providedIn: 'root'
 })
@@ -301,16 +322,6 @@ export class RecruiterWorkflowCandidateService {
 
     // Add the missing 'api/' prefix to match your Django urls.py mapping
     return this.http.get<PollStatusResponse>(`${this.apiUrl}api/resume-status/${stagingId}/?t=${timestamp}`);
-  }
-
-  getCandidates(page: number = 1, paginate: boolean = true, formId?: string | null): Observable<any> {
-    let url = paginate 
-      ? `${this.apiUrl}${this.endpoint}?page=${page}`
-      : `${this.apiUrl}${this.endpoint}?paginate=false`;
-    if (formId) {
-      url += `&form_id=${formId}`;
-    }
-    return this.http.get<any>(url);
   }
 
   parseResume(file: File): Observable<any> {
@@ -352,8 +363,21 @@ export class RecruiterWorkflowCandidateService {
     return this.http.post(this.atsUrl, body);
   }
 
-  getRegisteredCandidates(): Observable<RegisteredUser[]> {
-    return this.http.get<RegisteredUser[]>(this.registeredUsersUrl);
+  /** Registered accounts, 30 to a page, searched, filtered and sorted by the server. */
+  getRegisteredCandidates(opts: PeopleQuery = {}): Observable<{ count: number; results: RegisteredUser[] }> {
+    const params = [`page=${opts.page || 1}`, ...this.filterParams(opts)];
+    return this.http.get<{ count: number; results: RegisteredUser[] }>(`${this.registeredUsersUrl}?${params.join('&')}`);
+  }
+
+  /** The search box, the filter panel and the sort order, as query parameters. */
+  private filterParams(opts: PeopleQuery): string[] {
+    const named: [string, string | undefined][] = [
+      ['q', opts.q], ['find', opts.find], ['name', opts.name], ['email', opts.email], ['phone', opts.phone],
+      ['location', opts.location], ['max_ctc', opts.maxCtc],
+    ];
+    const params = named.filter(([, value]) => !!value).map(([key, value]) => `${key}=${encodeURIComponent(value!)}`);
+    if (opts.sort) { params.push(`sort=${opts.sort}`); }
+    return params;
   }
 
   deleteRegisteredUser(userId: string): Observable<void> {
@@ -387,10 +411,11 @@ export class RecruiterWorkflowCandidateService {
   }
 
   // ---- Candidates and Needs info people in one list ----
-  getPeople(opts: { page?: number; status?: 'all' | 'incomplete' | 'complete'; sort?: 'newest' | 'oldest'; missing?: string; q?: string; formId?: string | null; unverified?: boolean; skills?: string[]; includeSuggested?: boolean } = {}): Observable<any> {
-    const params: string[] = [`page=${opts.page || 1}`, `status=${opts.status || 'all'}`, `sort=${opts.sort || 'newest'}`];
+  getPeople(opts: PeopleQuery = {}): Observable<any> {
+    const params: string[] = [`page=${opts.page || 1}`, `status=${opts.status || 'all'}`,
+      ...this.filterParams({ ...opts, sort: opts.sort || 'newest' })];
+    if (opts.pageSize) { params.push(`page_size=${opts.pageSize}`); }
     if (opts.missing) { params.push(`missing=${encodeURIComponent(opts.missing)}`); }
-    if (opts.q) { params.push(`q=${encodeURIComponent(opts.q)}`); }
     if (opts.formId) { params.push(`form_id=${encodeURIComponent(opts.formId)}`); }
     if (opts.unverified) { params.push('unverified=1'); }
     if (opts.skills && opts.skills.length) {

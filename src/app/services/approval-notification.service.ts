@@ -1,19 +1,10 @@
 import { Injectable, OnDestroy, Injector } from '@angular/core';
 import { Router } from '@angular/router';
 import { BehaviorSubject, Subject, Observable, Subscription, timer } from 'rxjs';
+import { tap } from 'rxjs/operators';
 import { environment } from 'src/environments/environment';
-import { initializeApp, getApps, getApp, FirebaseApp } from 'firebase/app';
-import {
-  getFirestore,
-  collection,
-  query,
-  where,
-  onSnapshot,
-  Firestore,
-  Unsubscribe,
-  DocumentData
-} from 'firebase/firestore';
 import { RecruiterWorkflowBulkImportService } from './recruiter-workflow-bulk-import.service';
+import { CandidateExport, SuperAdminService } from './super-admin.service';
 import { tokenStore } from '../utils/token-store';
 
 export interface ToastMessage {
@@ -64,10 +55,6 @@ export class ApprovalNotificationService implements OnDestroy {
   // Lifecycle & listener registration state
   private isInitialized: boolean = false;
 
-  private app: FirebaseApp | null = null;
-  private db: Firestore | null = null;
-  private isFirebaseReady: boolean = false;
-
   // Time window constant (5 days) and storage key prefix
   public readonly MAX_NOTIFICATION_DAYS = 5;
   private readonly STORAGE_KEY_LAST_SEEN_PREFIX = 'flashyre_notif_last_seen_';
@@ -111,18 +98,19 @@ export class ApprovalNotificationService implements OnDestroy {
   private toastMessages$ = new Subject<ToastMessage>();
   public toastMessages: Observable<ToastMessage> = this.toastMessages$.asObservable();
 
-  // Active Firestore snapshot unsubscribers and idempotency flags
-  private superAdminUnsubscribe: Unsubscribe | null = null;
-  private recruiterUnsubscribe: Unsubscribe | null = null;
-  private isSuperAdminListening: boolean = false;
   private currentListeningRecruiterId: string | null = null;
-  private isInitialSuperAdminLoad: boolean = true;
-  private isInitialRecruiterLoad: boolean = true;
 
-  // Firebase diagnostics & health tracking
-  private lastSnapshotTime: Date | null = null;
-  private lastFirebaseError: any = null;
-  private lastSnapshotDocCount: number = 0;
+  // The super admin's own background candidate exports
+  private myExports$ = new BehaviorSubject<CandidateExport[]>([]);
+  public myExports: Observable<CandidateExport[]> = this.myExports$.asObservable();
+  private exportPreparing$ = new BehaviorSubject<boolean>(false);
+  public exportPreparing: Observable<boolean> = this.exportPreparing$.asObservable();
+  private preparingExportIds = new Set<string>();
+  private exportTimer: Subscription | null = null;
+  private readonly EXPORT_POLL_MS = 5000;
+  private requestUnread = 0;
+  private exportUnread = 0;
+  private knownRejectedIds: Set<string> | null = null;
 
   // Background polling heartbeat & Idle awareness
   private heartbeatSub: Subscription | null = null;
@@ -134,61 +122,7 @@ export class ApprovalNotificationService implements OnDestroy {
     private router: Router,
     private injector: Injector
   ) {
-    this.initFirebase();
     this.setupTitleFlashListeners();
-    this.registerGlobalDebugHelper();
-  }
-
-  /**
-   * Registers `window.checkFirebaseStatus()` so developers and testers can check
-   * Firebase connectivity instantly from the browser DevTools Console (F12).
-   */
-  private registerGlobalDebugHelper(): void {
-    if (typeof window !== 'undefined') {
-      (window as any).checkFirebaseStatus = () => this.checkFirebaseStatus();
-      (window as any).checkFirebase = () => this.checkFirebaseStatus();
-    }
-  }
-
-  /**
-   * Returns a complete diagnostic summary and prints a styled table to the console.
-   */
-  public checkFirebaseStatus(): any {
-    const fbConfig = (environment as any).firebase || {};
-    const isSuper = localStorage.getItem('isSuperUser') === 'true' ||
-                    (localStorage.getItem('userType') || '').toLowerCase() === 'admin';
-    const userId = localStorage.getItem('user_id') || localStorage.getItem('userId');
-
-    const statusObj = {
-      'Firebase Initialized': this.isFirebaseReady ? 'YES' : 'NO',
-      'Target Project ID': fbConfig.projectId || 'Missing',
-      'Auth Domain': fbConfig.authDomain || 'Missing',
-      'Firestore Database': this.db ? 'Active Instance' : 'Missing / Inactive',
-      'User Role Mode': isSuper ? 'Super Admin' : (userId ? `Recruiter (ID: ${userId})` : 'Anonymous / Not Logged In'),
-      'Super Admin Listener': this.isSuperAdminListening ? 'Listening (onSnapshot active)' : 'Inactive',
-      'Recruiter Listener': this.currentListeningRecruiterId ? `Listening (User: ${this.currentListeningRecruiterId})` : 'Inactive',
-      'Real-time Snapshots Received': this.lastSnapshotTime ? `Yes, ${this.lastSnapshotDocCount} docs at ${this.lastSnapshotTime.toLocaleTimeString()}` : 'No snapshots received yet',
-      'Pending Requests (Total)': this.pendingCount$.getValue(),
-      'Approved Reports (Total)': this.approvedReportsCount$.getValue(),
-      'Unread Badge Count': this.unreadCount$.getValue(),
-      'Total Recent in 5 Days': this.totalRecentCount$.getValue(),
-      'Last Seen Timestamp': this.getLastSeenTimestamp().toLocaleTimeString(),
-      'Fallback REST Polling (60s)': this.heartbeatSub ? 'Running' : 'Stopped',
-      'Circuit Breaker (429 Throttled)': Date.now() < this.throttledUntil ? `Active until ${new Date(this.throttledUntil).toLocaleTimeString()}` : 'Clear',
-      'Last Error': this.lastFirebaseError ? (this.lastFirebaseError.message || String(this.lastFirebaseError)) : 'None (Healthy)'
-    };
-
-    console.group('%c[FLASHYRE FIREBASE FIRESTORE DIAGNOSTIC REPORT]', 'color: #FFA000; font-size: 13px; font-weight: bold;');
-    console.table(statusObj);
-    if (this.lastFirebaseError) {
-      console.error('[Firebase Firestore] Last Error Details:', this.lastFirebaseError);
-      console.warn('[Firebase Firestore] If permission-denied or service-disabled, verify Firestore API in GCP and Firestore Security Rules.');
-    } else if (this.lastSnapshotTime) {
-      console.log('%c[Firebase Firestore] Real-time connection is healthy and receiving push updates.', 'color: #4CAF50; font-weight: bold;');
-    }
-    console.groupEnd();
-
-    return statusObj;
   }
 
   private setupTitleFlashListeners(): void {
@@ -207,28 +141,6 @@ export class ApprovalNotificationService implements OnDestroy {
     this.alertsDismissed$.subscribe(() => {
       this.stopTitleFlash();
     });
-  }
-
-  /**
-   * Initializes Firebase and Cloud Firestore instance safely.
-   */
-  private initFirebase(): void {
-    try {
-      const fbConfig = (environment as any).firebase;
-      if (!fbConfig || !fbConfig.projectId) {
-        console.warn('%c[Firebase Firestore] Firebase configuration missing in environment.', 'color: #FF5722; font-weight: bold;');
-        return;
-      }
-
-      this.app = getApps().length > 0 ? getApp() : initializeApp(fbConfig);
-      this.db = getFirestore(this.app);
-      this.isFirebaseReady = true;
-      console.log(`%c[Firebase Firestore] Client initialized successfully with project: ${fbConfig.projectId}`, 'color: #4CAF50; font-weight: bold;');
-    } catch (err: any) {
-      this.lastFirebaseError = err;
-      console.error('%c[Firebase Firestore] Could not initialize Firebase:', 'color: #F44336; font-weight: bold;', err);
-      this.isFirebaseReady = false;
-    }
   }
 
   /**
@@ -361,6 +273,8 @@ export class ApprovalNotificationService implements OnDestroy {
     }
 
     // Immediately clear unread badge count
+    this.requestUnread = 0;
+    this.exportUnread = 0;
     this.unreadCount$.next(0);
     this.hasUnacknowledgedAlert$.next(false);
     this.alertsDismissed$.next();
@@ -457,7 +371,8 @@ export class ApprovalNotificationService implements OnDestroy {
       const t = new Date(item.created_at || item.updated_at || 0).getTime();
       return t > lastSeen;
     }).length;
-    this.unreadCount$.next(unread);
+    this.requestUnread = unread;
+    this.unreadCount$.next(this.requestUnread + this.exportUnread);
 
     if (recent5Days.length === 0) {
       this.latestPendingRequestId = null;
@@ -467,6 +382,9 @@ export class ApprovalNotificationService implements OnDestroy {
 
     const latest = recent5Days[0];
     const latestId = String(latest.id || latest.request_id);
+    if (this.latestPendingRequestId && this.latestPendingRequestId !== latestId) {
+      this.notificationEvents$.next({ request_id: latestId, type: 'NEW_REQUEST', status: 'PENDING' });
+    }
     this.latestPendingRequestId = latestId;
     const storedId = typeof localStorage !== 'undefined' ? localStorage.getItem(this.STORAGE_KEY_PENDING) : null;
 
@@ -521,6 +439,7 @@ export class ApprovalNotificationService implements OnDestroy {
           const approved = (requests || []).filter(r => r.status === 'APPROVED');
           this.approvedReportsCount$.next(approved.length);
           this.handleApprovedRequestsUpdate(approved);
+          this.announceRejections(requests || []);
         },
         error: (err) => {
           this.handle429Throttling(err);
@@ -529,6 +448,25 @@ export class ApprovalNotificationService implements OnDestroy {
       });
     } catch (e) {
       console.warn('Error refreshing recruiter approved requests:', e);
+    }
+  }
+
+  /** A rejection seen for the first time since this page was opened. */
+  private announceRejections(requests: any[]): void {
+    const rejected = requests.filter(r => r.status === 'REJECTED');
+    const known = this.knownRejectedIds;
+    this.knownRejectedIds = new Set(rejected.map(r => String(r.id)));
+    if (!known) return;
+    for (const request of rejected.filter(r => !known.has(String(r.id)))) {
+      this.notificationEvents$.next({ request_id: String(request.id), type: 'STATUS_CHANGE', status: 'REJECTED' });
+      this.showToast(
+        '❌ Report Request Rejected',
+        `Your candidate report request was rejected by ${request.reviewed_by_name || 'Super Admin'}.`,
+        'error',
+        'View Details',
+        () => this.router.navigate(['/recruiter-workflow-bulk-import'], { queryParams: { tab: 'approvals' } }),
+        false
+      );
     }
   }
 
@@ -545,7 +483,8 @@ export class ApprovalNotificationService implements OnDestroy {
       const t = new Date(item.updated_at || item.created_at || 0).getTime();
       return t > lastSeen;
     }).length;
-    this.unreadCount$.next(unread);
+    this.requestUnread = unread;
+    this.unreadCount$.next(this.requestUnread + this.exportUnread);
 
     if (recent5Days.length === 0) {
       this.latestApprovedRequestId = null;
@@ -555,6 +494,9 @@ export class ApprovalNotificationService implements OnDestroy {
 
     const latest = recent5Days[0];
     const latestId = String(latest.id || latest.request_id);
+    if (this.latestApprovedRequestId && this.latestApprovedRequestId !== latestId) {
+      this.notificationEvents$.next({ request_id: latestId, type: 'STATUS_CHANGE', status: 'APPROVED' });
+    }
     this.latestApprovedRequestId = latestId;
     const storedId = typeof localStorage !== 'undefined' ? localStorage.getItem(this.STORAGE_KEY_APPROVED) : null;
 
@@ -584,29 +526,14 @@ export class ApprovalNotificationService implements OnDestroy {
   }
 
   /**
-   * Returns true if global listeners (Firestore or fallback polling) are already active.
+   * Returns true if the notification polling is already running for the signed-in user.
    */
   public isListeningActive(): boolean {
-    const isSuper = typeof localStorage !== 'undefined' && (
-      localStorage.getItem('isSuperUser') === 'true' ||
-      (localStorage.getItem('userType') || '').toLowerCase() === 'admin'
-    );
-    const userId = typeof localStorage !== 'undefined'
-      ? (localStorage.getItem('user_id') || localStorage.getItem('userId'))
-      : null;
-
-    if (isSuper) {
-      return this.isSuperAdminListening || (this.isInitialized && this.heartbeatSub !== null && !this.heartbeatSub.closed);
-    } else if (userId) {
-      return (this.currentListeningRecruiterId === String(userId)) || (this.isInitialized && this.heartbeatSub !== null && !this.heartbeatSub.closed);
-    }
-    return false;
+    return this.isInitialized && this.heartbeatSub !== null && !this.heartbeatSub.closed;
   }
 
   /**
-   * Initializes global notification listeners based on current logged-in user state.
-   * Starts Firestore real-time listeners and fallback 60s polling heartbeat.
-   * Safe to call repeatedly (idempotent).
+   * Starts the notification polling for the current user. Safe to call repeatedly.
    */
   public initGlobalListeners(): void {
     const token = typeof localStorage !== 'undefined' ? tokenStore.getAccess() : null;
@@ -615,101 +542,144 @@ export class ApprovalNotificationService implements OnDestroy {
       return;
     }
 
-    // Skip initialization if listeners are already active for current session
     if (this.isListeningActive()) {
       return;
     }
 
-    this.isInitialized = true;
     const isSuper = localStorage.getItem('isSuperUser') === 'true' ||
                     (localStorage.getItem('userType') || '').toLowerCase() === 'admin';
     const userId = localStorage.getItem('user_id') || localStorage.getItem('userId');
 
-    // Start background heartbeat polling (only polls REST as fallback when Firestore is inactive/errored)
-    this.startPollingHeartbeat();
-
     if (isSuper) {
-      this.refreshPendingRequests();
       this.startListeningForSuperAdmin();
     } else if (userId) {
-      this.refreshMyApprovedRequests();
       this.startListeningForRecruiter(String(userId));
     }
   }
 
+  public startListeningForSuperAdmin(): void {
+    this.requestNotificationPermission();
+    this.startPollingHeartbeat();
+    this.refreshPendingRequests();
+    this.refreshExports();
+  }
+
+  public startListeningForRecruiter(userId: string): void {
+    if (!userId) return;
+    this.currentListeningRecruiterId = String(userId);
+    this.requestNotificationPermission();
+    this.startPollingHeartbeat();
+    this.refreshMyApprovedRequests();
+  }
+
   /**
-   * Starts a 60-second fallback background polling heartbeat stream.
-   * If Firestore is active and listening, REST polling is skipped entirely to prevent
-   * redundant HTTP requests and avoid rate limits (429).
-   * Only polls if Firestore is NOT listening or encountered an error.
+   * Asks the server every 60 seconds, and when the tab is shown again.
    */
   public startPollingHeartbeat(): void {
+    this.isInitialized = true;
     if (this.heartbeatSub) {
       return;
     }
 
-    // Run fallback polling every 60s (not 15s) when Firestore is inactive or errored
-    this.heartbeatSub = timer(this.FALLBACK_POLL_INTERVAL_MS, this.FALLBACK_POLL_INTERVAL_MS).subscribe(() => {
-      const token = typeof localStorage !== 'undefined' ? tokenStore.getAccess() : null;
-      if (!token) {
+    const poll = () => {
+      if (!tokenStore.getAccess()) {
         this.stopListening();
         return;
       }
-
       const isSuper = localStorage.getItem('isSuperUser') === 'true' ||
                       (localStorage.getItem('userType') || '').toLowerCase() === 'admin';
-      const userId = localStorage.getItem('user_id') || localStorage.getItem('userId');
-
-      // Check if Firestore is actively listening and healthy
-      const isFirestoreListening = this.isFirebaseReady && !this.lastFirebaseError && (
-        (isSuper && this.isSuperAdminListening) ||
-        (!isSuper && !!this.currentListeningRecruiterId)
-      );
-
-      if (isFirestoreListening) {
-        // Firestore is healthy and receiving push updates via onSnapshot. Skip redundant REST polling.
-        return;
-      }
-
-      // Fallback mode: Firestore is inactive, not ready, or errored
-      console.log('[ApprovalNotificationService] Firestore listener inactive or errored. Running fallback REST polling...');
       if (isSuper) {
         this.refreshPendingRequests();
-      } else if (userId) {
+        this.refreshExports();
+      } else if (localStorage.getItem('user_id') || localStorage.getItem('userId')) {
         this.refreshMyApprovedRequests();
       }
-    });
+    };
 
-    // Tab focus listener for idle users returning (only poll REST if Firestore is inactive)
+    this.heartbeatSub = timer(this.FALLBACK_POLL_INTERVAL_MS, this.FALLBACK_POLL_INTERVAL_MS).subscribe(poll);
+
     if (typeof document !== 'undefined' && !this.visibilityListener) {
       this.visibilityListener = () => {
-        if (document.visibilityState === 'visible') {
-          const token = typeof localStorage !== 'undefined' ? tokenStore.getAccess() : null;
-          if (!token) {
-            this.stopListening();
-            return;
-          }
-
-          const isSuper = localStorage.getItem('isSuperUser') === 'true' ||
-                          (localStorage.getItem('userType') || '').toLowerCase() === 'admin';
-          const userId = localStorage.getItem('user_id') || localStorage.getItem('userId');
-
-          const isFirestoreListening = this.isFirebaseReady && !this.lastFirebaseError && (
-            (isSuper && this.isSuperAdminListening) ||
-            (!isSuper && !!this.currentListeningRecruiterId)
-          );
-
-          if (!isFirestoreListening) {
-            if (isSuper) {
-              this.refreshPendingRequests();
-            } else if (userId) {
-              this.refreshMyApprovedRequests();
-            }
-          }
-        }
+        if (document.visibilityState === 'visible') poll();
       };
       document.addEventListener('visibilitychange', this.visibilityListener);
     }
+  }
+
+  /** Starts the background export; the bell reports it when the file is ready. */
+  public startCandidateExport(): Observable<CandidateExport> {
+    return this.injector.get(SuperAdminService).startCandidateExport().pipe(
+      tap(started => {
+        this.preparingExportIds.add(started.id);
+        this.exportPreparing$.next(true);
+        this.startPollingHeartbeat();
+        this.watchExports();
+      })
+    );
+  }
+
+  public refreshExports(): void {
+    this.injector.get(SuperAdminService).getCandidateExports().subscribe({
+      next: list => this.handleExports(list || []),
+      error: (err) => {
+        this.handle429Throttling(err);
+        console.warn('Failed to fetch candidate exports:', err);
+        if (this.preparingExportIds.size) this.watchExports();
+      }
+    });
+  }
+
+  /** Looks again shortly while a file is being built. */
+  private watchExports(): void {
+    if (this.exportTimer) return;
+    this.exportTimer = timer(this.EXPORT_POLL_MS).subscribe(() => {
+      this.exportTimer = null;
+      this.refreshExports();
+    });
+  }
+
+  private handleExports(list: CandidateExport[]): void {
+    for (const item of list) {
+      if (item.status === 'PREPARING') {
+        this.preparingExportIds.add(item.id);
+      } else if (this.preparingExportIds.delete(item.id)) {
+        if (item.status === 'READY') {
+          this.playGentleChime();
+          this.showToast('✅ Candidate export ready', `The export of ${item.candidate_count} candidates is ready.`,
+            'success', 'Download', () => this.downloadExport(item.id), false);
+        } else if (item.status === 'FAILED') {
+          this.showToast('❌ Candidate export failed', 'The export could not be built. Please try again.', 'error');
+        }
+      }
+    }
+    const ready = list.filter(e => e.status === 'READY' && this.isWithinLast5Days(e.ready_at || e.created_at));
+    this.myExports$.next(ready.slice(0, 5));
+    const lastSeen = this.getLastSeenTimestamp().getTime();
+    this.exportUnread = ready.filter(e => new Date(e.ready_at || e.created_at).getTime() > lastSeen).length;
+    this.unreadCount$.next(this.requestUnread + this.exportUnread);
+
+    const preparing = list.some(e => e.status === 'PREPARING');
+    this.exportPreparing$.next(preparing);
+    if (preparing) this.watchExports();
+  }
+
+  public downloadExport(id: string): void {
+    this.injector.get(SuperAdminService).downloadCandidateExport(id).subscribe({
+      next: (blob: Blob) => {
+        const url = window.URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'candidates_export.zip';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        window.URL.revokeObjectURL(url);
+      },
+      error: (err) => {
+        console.error('Export download failed:', err);
+        this.showToast('❌ Download Failed', 'Could not download the export. It may have expired.', 'error');
+      }
+    });
   }
 
   /**
@@ -794,244 +764,6 @@ export class ApprovalNotificationService implements OnDestroy {
   }
 
   /**
-   * Subscribes to real-time approval requests for Super Admins.
-   * Listens to Firestore `report_approval_notifications` where target_role = 'super_admin'.
-   */
-  public startListeningForSuperAdmin(): void {
-    if (this.isSuperAdminListening) {
-      return;
-    }
-
-    this.stopListeningSuperAdmin();
-    this.requestNotificationPermission();
-
-    if (!this.isFirebaseReady || !this.db) {
-      console.warn('ApprovalNotificationService: Firestore not available for Super Admin listener.');
-      return;
-    }
-
-    try {
-      this.isInitialSuperAdminLoad = true;
-      this.isSuperAdminListening = true;
-      const notificationsCol = collection(this.db, 'report_approval_notifications');
-      const q = query(
-        notificationsCol,
-        where('target_role', '==', 'super_admin'),
-        where('status', '==', 'PENDING')
-      );
-
-      console.log('%c[Firebase Firestore] 🎧 Subscribing to "report_approval_notifications" (target_role == "super_admin", status == "PENDING")...', 'color: #2196F3;');
-
-      this.superAdminUnsubscribe = onSnapshot(
-        q,
-        snapshot => {
-          const count = snapshot.size;
-          this.lastSnapshotTime = new Date();
-          this.lastSnapshotDocCount = count;
-          this.lastFirebaseError = null;
-
-          console.log(`%c[Firebase Firestore] 📥 Super Admin snapshot received: ${count} pending request(s) found in Firestore.`, 'color: #4CAF50; font-weight: bold;');
-
-          // Collect docs and update recent 5-day list and unread count directly from snapshot
-          const snapshotDocs: any[] = [];
-          snapshot.forEach(doc => {
-            snapshotDocs.push({ id: doc.id, ...doc.data() });
-          });
-          const recent5Days = snapshotDocs.filter(d => this.isWithinLast5Days(d.created_at || d.updated_at));
-          this.totalRecentCount$.next(recent5Days.length);
-          this.pendingCount$.next(recent5Days.length);
-          this.pendingRequests$.next(recent5Days.slice(0, 5));
-
-          const lastSeen = this.getLastSeenTimestamp().getTime();
-          const unread = recent5Days.filter(d => new Date(d.created_at || d.updated_at || 0).getTime() > lastSeen).length;
-          this.unreadCount$.next(unread);
-
-          if (recent5Days.length === 0) {
-            this.hasUnacknowledgedAlert$.next(false);
-          }
-
-          snapshot.docChanges().forEach(change => {
-            if (change.type === 'added') {
-              const data = change.doc.data() as ApprovalNotificationEvent;
-              this.notificationEvents$.next(data);
-
-              // Don't fire alerts on initial mass load
-              if (!this.isInitialSuperAdminLoad) {
-                const reqId = String(data.request_id || change.doc.id);
-                this.latestPendingRequestId = reqId;
-                const storedId = localStorage.getItem(this.STORAGE_KEY_PENDING);
-
-                if (storedId !== reqId) {
-                  this.hasUnacknowledgedAlert$.next(true);
-
-                  if (this.lastToastedPendingRequestId !== reqId) {
-                    this.lastToastedPendingRequestId = reqId;
-                    this.playGentleChime();
-                    const requester = data.requester_name || 'A recruiter';
-                    const countStr = data.candidate_count ? ` (${data.candidate_count} candidates)` : '';
-                    const title = '📋 New Report Approval Request';
-                    const msg = `${requester} requested an export of candidates${countStr} requiring your approval.`;
-
-                    this.showToast(
-                      title,
-                      msg,
-                      'warning',
-                      'Review Request',
-                      () => {
-                        this.router.navigate(['/recruiter-workflow-bulk-import'], { queryParams: { tab: 'approvals' } });
-                      },
-                      false // autoDismiss: false -> stays until notification icon clicked
-                    );
-                    this.showNativeNotification(title, msg);
-                  }
-                }
-              }
-            }
-          });
-
-          this.isInitialSuperAdminLoad = false;
-        },
-        error => {
-          this.lastFirebaseError = error;
-          console.error('%c[Firebase Firestore] ❌ Super Admin snapshot error:', 'color: #F44336; font-weight: bold;', error);
-          console.warn('[Firebase Firestore] 💡 If this is permission-denied or service-disabled, check GCP Console or run "python manage.py check_firebase" on Django backend.');
-          this.isSuperAdminListening = false;
-        }
-      );
-    } catch (err: any) {
-      this.lastFirebaseError = err;
-      console.error('%c[Firebase Firestore] ❌ Failed to start Super Admin listener:', 'color: #F44336; font-weight: bold;', err);
-      this.isSuperAdminListening = false;
-    }
-  }
-
-  /**
-   * Subscribes to real-time status updates for a specific Recruiter.
-   * Listens to Firestore `report_approval_notifications` where target_user_id = recruiter's ID.
-   */
-  public startListeningForRecruiter(userId: string): void {
-    if (this.currentListeningRecruiterId === String(userId)) {
-      return;
-    }
-
-    this.stopListeningRecruiter();
-    this.requestNotificationPermission();
-
-    if (!this.isFirebaseReady || !this.db || !userId) {
-      return;
-    }
-
-    try {
-      this.isInitialRecruiterLoad = true;
-      this.currentListeningRecruiterId = String(userId);
-      const notificationsCol = collection(this.db, 'report_approval_notifications');
-      const q = query(
-        notificationsCol,
-        where('target_user_id', '==', String(userId)),
-        where('type', '==', 'STATUS_CHANGE')
-      );
-
-      console.log(`%c[Firebase Firestore] 🎧 Subscribing to "report_approval_notifications" (target_user_id == "${userId}", type == "STATUS_CHANGE")...`, 'color: #2196F3;');
-
-      this.recruiterUnsubscribe = onSnapshot(
-        q,
-        snapshot => {
-          this.lastSnapshotTime = new Date();
-          this.lastSnapshotDocCount = snapshot.size;
-          this.lastFirebaseError = null;
-
-          console.log(`%c[Firebase Firestore] 📥 Recruiter snapshot received: ${snapshot.size} notification doc(s) found in Firestore.`, 'color: #4CAF50; font-weight: bold;');
-
-          const snapshotDocs: any[] = [];
-          snapshot.forEach(doc => {
-            const d = doc.data();
-            if (d['status'] === 'APPROVED') {
-              snapshotDocs.push({ id: doc.id, ...d });
-            }
-          });
-          const recent5Days = snapshotDocs.filter(d => this.isWithinLast5Days(d.updated_at || d.created_at));
-          this.totalRecentCount$.next(recent5Days.length);
-          this.approvedReportsCount$.next(recent5Days.length);
-          this.myApprovedRequests$.next(recent5Days.slice(0, 5));
-
-          const lastSeen = this.getLastSeenTimestamp().getTime();
-          const unread = recent5Days.filter(d => new Date(d.updated_at || d.created_at || 0).getTime() > lastSeen).length;
-          this.unreadCount$.next(unread);
-
-          if (recent5Days.length === 0) {
-            this.hasUnacknowledgedAlert$.next(false);
-          }
-
-          snapshot.docChanges().forEach(change => {
-            if (change.type === 'added' || change.type === 'modified') {
-              const data = change.doc.data() as ApprovalNotificationEvent;
-              this.notificationEvents$.next(data);
-
-              if (!this.isInitialRecruiterLoad) {
-                const approver = data.reviewed_by_name || 'Super Admin';
-                const reqId = String(data.request_id || change.doc.id);
-
-                if (data.status === 'APPROVED') {
-                  this.latestApprovedRequestId = reqId;
-                  const storedId = localStorage.getItem(this.STORAGE_KEY_APPROVED);
-
-                  if (storedId !== reqId) {
-                    this.hasUnacknowledgedAlert$.next(true);
-
-                    if (this.lastToastedApprovedRequestId !== reqId) {
-                      this.lastToastedApprovedRequestId = reqId;
-                      this.playGentleChime();
-                      const title = '✅ Report Request Approved';
-                      const msg = `Your candidate report request has been approved by ${approver}. Click "Download Report" to save it.`;
-                      const format = (data.report_params?.format || 'xlsx').toLowerCase();
-
-                      this.showToast(
-                        title,
-                        msg,
-                        'success',
-                        'Download Report',
-                        () => this.downloadReportDirectly(data.request_id, format),
-                        false // autoDismiss: false -> stays until notification icon clicked
-                      );
-                      this.showNativeNotification(title, msg);
-                    }
-                  }
-                } else if (data.status === 'REJECTED') {
-                  const title = '❌ Report Request Rejected';
-                  const msg = `Your candidate report request was rejected by ${approver}.`;
-                  this.showToast(
-                    title,
-                    msg,
-                    'error',
-                    'View Details',
-                    () => {
-                      this.router.navigate(['/recruiter-workflow-bulk-import'], { queryParams: { tab: 'approvals' } });
-                    },
-                    false // autoDismiss: false
-                  );
-                  this.showNativeNotification(title, msg);
-                }
-              }
-            }
-          });
-
-          this.isInitialRecruiterLoad = false;
-        },
-        error => {
-          this.lastFirebaseError = error;
-          console.error('%c[Firebase Firestore] ❌ Recruiter snapshot error:', 'color: #F44336; font-weight: bold;', error);
-          console.warn('[Firebase Firestore] 💡 If this is permission-denied or service-disabled, check GCP Console or run "python manage.py check_firebase" on Django backend.');
-          this.currentListeningRecruiterId = null;
-        }
-      );
-    } catch (err: any) {
-      this.lastFirebaseError = err;
-      console.error('%c[Firebase Firestore] ❌ Failed to start Recruiter listener:', 'color: #F44336; font-weight: bold;', err);
-      this.currentListeningRecruiterId = null;
-    }
-  }
-
-  /**
    * Directly downloads approved report in the background from any page.
    */
   public downloadReportDirectly(requestId: string, format: string = 'xlsx'): void {
@@ -1066,29 +798,22 @@ export class ApprovalNotificationService implements OnDestroy {
     }
   }
 
-  public stopListeningSuperAdmin(): void {
-    if (this.superAdminUnsubscribe) {
-      this.superAdminUnsubscribe();
-      this.superAdminUnsubscribe = null;
-    }
-    this.isSuperAdminListening = false;
-  }
-
-  public stopListeningRecruiter(): void {
-    if (this.recruiterUnsubscribe) {
-      this.recruiterUnsubscribe();
-      this.recruiterUnsubscribe = null;
-    }
-    this.currentListeningRecruiterId = null;
-  }
-
   public stopListening(): void {
-    this.stopListeningSuperAdmin();
-    this.stopListeningRecruiter();
+    this.currentListeningRecruiterId = null;
     if (this.heartbeatSub) {
       this.heartbeatSub.unsubscribe();
       this.heartbeatSub = null;
     }
+    this.exportTimer?.unsubscribe();
+    this.exportTimer = null;
+    this.preparingExportIds.clear();
+    this.exportPreparing$.next(false);
+    this.myExports$.next([]);
+    this.requestUnread = 0;
+    this.exportUnread = 0;
+    this.knownRejectedIds = null;
+    this.latestPendingRequestId = null;
+    this.latestApprovedRequestId = null;
     if (typeof document !== 'undefined' && this.visibilityListener) {
       document.removeEventListener('visibilitychange', this.visibilityListener);
       this.visibilityListener = null;

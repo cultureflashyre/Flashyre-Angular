@@ -78,7 +78,9 @@
       <div class="overlay-header">
         <div>
           <h4>Add Candidate to Pipeline</h4>
-          <span class="results-count">{{ filteredCandidates.length }} available in talent pool</span>
+          <span class="results-count" *ngIf="isLoadingTalent">Searching…</span>
+          <span class="results-count" *ngIf="!isLoadingTalent && talentTotal <= filteredCandidates.length">{{ talentTotal }} available in talent pool</span>
+          <span class="results-count" *ngIf="!isLoadingTalent && talentTotal > filteredCandidates.length">Showing {{ filteredCandidates.length }} of {{ talentTotal }}. Type to narrow.</span>
         </div>
         <button class="overlay-close-btn" (click)="showAddCandidate = false">✕</button>
       </div>
@@ -88,7 +90,16 @@
       </div>
 
       <div class="candidate-results-list">
-        <div *ngFor="let cand of filteredCandidates"
+        <ng-container *ngIf="isLoadingTalent">
+          <div class="candidate-result-card talent-skeleton" *ngFor="let i of [1,2,3,4,5]" aria-hidden="true">
+            <div class="skeleton-circle"></div>
+            <div class="result-body">
+              <div class="skeleton-line wide"></div>
+              <div class="skeleton-line"></div>
+            </div>
+          </div>
+        </ng-container>
+        <div *ngFor="let cand of (isLoadingTalent ? [] : filteredCandidates)"
              [class.candidate-locked]="cand.placement_status === 'Hired' && isRecentlyPlaced(cand)"
              (click)="(cand.placement_status === 'Hired' && isRecentlyPlaced(cand)) ? onPlacedCandidateClick(cand, $event) : addCandidateToPipeline(cand)"
              [title]="(cand.placement_status === 'Hired' && isRecentlyPlaced(cand)) ? ('Candidate placed at ' + (cand.placement_client_name || 'another client') + ' — in cooldown. Click for details.') : 'Click to add candidate to Sourced'"
@@ -122,7 +133,10 @@
             </div>
           </div>
         </div>
-        <div *ngIf="filteredCandidates.length === 0" class="no-results-msg">
+        <div *ngIf="!isLoadingTalent && talentError" class="no-results-msg" role="alert">
+          Could not load the talent pool. <button type="button" (click)="loadTalent()">Retry</button>
+        </div>
+        <div *ngIf="!isLoadingTalent && !talentError && filteredCandidates.length === 0" class="no-results-msg">
           No candidates found matching your search.
         </div>
       </div>

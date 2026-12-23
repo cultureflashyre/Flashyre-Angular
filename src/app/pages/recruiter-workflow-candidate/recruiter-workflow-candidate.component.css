@@ -1248,41 +1248,29 @@
 .inline-icon-btn.add { color: var(--good); }
 .inline-icon-btn.add:hover { background: var(--good-soft); }
 
-/* Parsing overlay */
-.parsing-overlay {
-  position: fixed;
-  inset: 0;
-  background: rgba(15,23,42,.7);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 200;
+/* While a resume is read, the form fields show as placeholders */
+.form-card.is-parsing { pointer-events: none; }
+
+.form-card.is-parsing .form-body input,
+.form-card.is-parsing .form-body select,
+.form-card.is-parsing .form-body textarea {
+  color: transparent;
+  border-color: transparent;
+  background: linear-gradient(90deg, #f1f5f9 25%, #e2e8f0 50%, #f1f5f9 75%);
+  background-size: 200% 100%;
+  animation: skeleton-shimmer 1.5s infinite;
 }
 
-.parsing-content {
-  text-align: center;
-  color: white;
-}
+.form-card.is-parsing .form-body input::placeholder,
+.form-card.is-parsing .form-body textarea::placeholder { color: transparent; }
 
-.ai-spinner {
-  width: 48px;
-  height: 48px;
-  border: 3px solid rgba(255,255,255,.3);
-  border-top-color: white;
-  border-radius: 50%;
-  animation: spin 0.7s linear infinite;
-  margin: 0 auto 16px;
-}
-
-.parsing-text {
-  font-size: 18px;
-  font-weight: 600;
-  margin-bottom: 4px;
-}
-
-.parsing-subtext {
-  font-size: 14px;
-  opacity: 0.8;
+.parsing-note {
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  font-size: 13px;
+  color: #1d4ed8;
+  background: #eff6ff;
 }
 
 /* ============== CANDIDATE DETAILS MODAL ============== */
@@ -2754,3 +2742,16 @@
 .tag-suggested { background: #fef3c7; color: #92400e; border: 1px dashed #f59e0b; }
 .tag-add { cursor: pointer; background: #ecfdf5; color: #166534; border: 1px solid #86efac; }
 .switch-row { display: flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 13px; font-weight: normal; }
+
+/* A list that could not be loaded */
+.load-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 20px;
+  font-size: 13px;
+  color: #b91c1c;
+  background: #fef2f2;
+  border-bottom: 1px solid #fecaca;
+}

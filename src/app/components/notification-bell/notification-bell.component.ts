@@ -3,6 +3,7 @@ import { CommonModule } from '@angular/common';
 import { Router } from '@angular/router';
 import { Subscription } from 'rxjs';
 import { ApprovalNotificationService } from '../../services/approval-notification.service';
+import { CandidateExport } from '../../services/super-admin.service';
 
 @Component({
   selector: 'app-notification-bell',
@@ -21,6 +22,7 @@ export class NotificationBellComponent implements OnInit, OnDestroy {
   totalRecentCount: number = 0;
   pendingRequests: any[] = [];
   myApprovedRequests: any[] = [];
+  myExports: CandidateExport[] = [];
 
   private subs = new Subscription();
 
@@ -53,6 +55,10 @@ export class NotificationBellComponent implements OnInit, OnDestroy {
 
     this.subs.add(
       this.notificationService.pendingRequests.subscribe(reqs => this.pendingRequests = reqs || [])
+    );
+
+    this.subs.add(
+      this.notificationService.myExports.subscribe(list => this.myExports = list || [])
     );
 
     this.subs.add(
@@ -104,6 +110,12 @@ export class NotificationBellComponent implements OnInit, OnDestroy {
     if (event) event.stopPropagation();
     this.closeDropdown();
     this.notificationService.downloadReportDirectly(requestId, format);
+  }
+
+  downloadExport(id: string, event: MouseEvent): void {
+    event.stopPropagation();
+    this.closeDropdown();
+    this.notificationService.downloadExport(id);
   }
 
   seeMore(): void {

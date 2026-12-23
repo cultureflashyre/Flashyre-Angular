@@ -29,7 +29,6 @@ export const authGuard: CanActivateFn = (route, state) => {
   // We treat the string 'true' as boolean true
   const isSuperUser = localStorage.getItem('isSuperUser') === 'true'; 
 
-  console.log('Stored token:', token);
   console.log('Stored userType:', userType);
 
   const expectedRoles: string[] = route.data['roles'];

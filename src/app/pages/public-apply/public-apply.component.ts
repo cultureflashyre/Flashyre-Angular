@@ -164,9 +164,9 @@ export class PublicApplyComponent implements OnInit {
       return;
     }
 
-    // 2. Size check: 1 MB is the most the new backend takes (the old one takes more)
-    if (file.size > 1024 * 1024) {
-      this.fileError = 'File size exceeds the 1MB limit.';
+    // 2. Size check: 2 MB is the most the backend takes
+    if (file.size > 2 * 1024 * 1024) {
+      this.fileError = 'File size exceeds the 2MB limit.';
       return;
     }
 

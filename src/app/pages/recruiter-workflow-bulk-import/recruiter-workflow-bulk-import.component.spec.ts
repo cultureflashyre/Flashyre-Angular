@@ -70,7 +70,7 @@ describe('RecruiterWorkflowBulkImportComponent import wizard', () => {
     router = jasmine.createSpyObj('Router', ['navigate']);
     c = new RecruiterWorkflowBulkImportComponent(
       api,
-      jasmine.createSpyObj<RecruiterWorkflowCandidateService>('RecruiterWorkflowCandidateService', ['getCandidates']),
+      jasmine.createSpyObj<RecruiterWorkflowCandidateService>('RecruiterWorkflowCandidateService', ['getPeople']),
       jasmine.createSpyObj<ApprovalNotificationService>('ApprovalNotificationService', ['markNotificationsAsSeen']),
       router,
       { queryParams: of({}) } as unknown as ActivatedRoute,

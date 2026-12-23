@@ -137,7 +137,7 @@ describe('RecruiterWorkflowCandidate: Needs info and permissions', () => {
       expect(c.hasRowResume({})).toBeFalse();
     });
 
-    it('asks the server for date order when Newest or Oldest is chosen, and sorts the page itself for A to Z', () => {
+    it('asks the server for the chosen order', () => {
       const calls: string[] = [];
       c.activeTab = 'sourced';
       c.loadCandidates = (p: number) => calls.push(`candidates:${p}:${c.serverSort}`);
@@ -147,7 +147,9 @@ describe('RecruiterWorkflowCandidate: Needs info and permissions', () => {
       c.activeTab = 'needs_info';
       c.sortCandidates({ target: { value: 'newest' } } as any);
       c.sortCandidates({ target: { value: 'a-z' } } as any);
-      expect(calls).toEqual(['candidates:1:oldest', 'intake:1:newest', 'client']);
+      c.activeTab = 'sourced';
+      c.sortCandidates({ target: { value: 'z-a' } } as any);
+      expect(calls).toEqual(['candidates:1:oldest', 'intake:1:newest', 'candidates:1:newest']);
     });
 
     it('splits a mixed selection into candidate ids and Needs info ids when adding to a pipeline', () => {

@@ -33,8 +33,8 @@ import {
   Candidate
 } from '../../services/recruiter-workflow-candidate.service';
 
-import { Subscription } from 'rxjs';
-import { finalize } from 'rxjs/operators';
+import { Subscription, Subject } from 'rxjs';
+import { finalize, debounceTime } from 'rxjs/operators';
 
 import { NotificationBellComponent } from '../../components/notification-bell/notification-bell.component';
 import { tokenStore } from '../../utils/token-store';
@@ -168,7 +168,9 @@ export class RecruiterWorkflowBulkImportComponent implements OnInit, OnDestroy {
   showResolveModal: boolean = false;
   activeResolvingResume: UnmatchedResumeItem | null = null;
   candidateSearchTerm: string = '';
-  allCandidates: Candidate[] = [];
+  private candidateSearch$ = new Subject<string>();
+  private candidateRequest?: Subscription;
+  private candidateSearchSub?: Subscription;
   filteredCandidates: Candidate[] = [];
   selectedCandidateForResolve: Candidate | null = null;
   isLoadingCandidates: boolean = false;
@@ -263,7 +265,7 @@ export class RecruiterWorkflowBulkImportComponent implements OnInit, OnDestroy {
     this.loadBatchHistory();
     this.loadResumeBatches();
     this.loadUnmatchedResumes();
-    this.preloadCandidates();
+    this.candidateSearchSub = this.candidateSearch$.pipe(debounceTime(300)).subscribe(term => this.searchCandidates(term));
     this.applyDatePreset(this.isRecruiterRole ? 'last_7_days' : 'last_30_days');
 
     // Handle deep-linked query parameters (e.g. ?tab=approvals)
@@ -371,6 +373,8 @@ export class RecruiterWorkflowBulkImportComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.candidateSearchSub?.unsubscribe();
+    this.candidateRequest?.unsubscribe();
     this.stopPolling();
     this.stopResumePolling();
     if (this.approvalNotificationSub) {
@@ -1119,18 +1123,18 @@ export class RecruiterWorkflowBulkImportComponent implements OnInit, OnDestroy {
       });
   }
 
-  preloadCandidates(): void {
+  /** The resolve dialog's picker: the server searches, fifty people at most. */
+  searchCandidates(term: string): void {
+    this.candidateRequest?.unsubscribe();
     this.isLoadingCandidates = true;
-    this.candidateService
-      .getCandidates(1, false)
+    this.filteredCandidates = [];
+    this.candidateRequest = this.candidateService
+      .getPeople({ status: 'complete', pageSize: 50, q: term || undefined })
       .pipe(finalize(() => { this.isLoadingCandidates = false; }))
       .subscribe({
-        next: (res: any) => {
-          this.allCandidates = Array.isArray(res) ? res : (res.results || []);
-          this.filteredCandidates = [...this.allCandidates];
-        },
+        next: (res: any) => { this.filteredCandidates = res?.results || []; },
         error: (err) => {
-          console.error('Failed to preload candidates:', err);
+          console.error('Failed to search candidates:', err);
         }
       });
   }
@@ -1139,7 +1143,7 @@ export class RecruiterWorkflowBulkImportComponent implements OnInit, OnDestroy {
     this.activeResolvingResume = resume;
     this.selectedCandidateForResolve = null;
     this.candidateSearchTerm = resume.ai_parsed_data?.first_name || '';
-    this.filterCandidates();
+    this.searchCandidates(this.candidateSearchTerm.trim());
     this.showResolveModal = true;
   }
 
@@ -1151,19 +1155,7 @@ export class RecruiterWorkflowBulkImportComponent implements OnInit, OnDestroy {
   }
 
   filterCandidates(): void {
-    if (!this.candidateSearchTerm.trim()) {
-      this.filteredCandidates = this.allCandidates.slice(0, 50);
-      return;
-    }
-    const q = this.candidateSearchTerm.toLowerCase().trim();
-    this.filteredCandidates = this.allCandidates
-      .filter(c => {
-        const full = `${c.first_name || ''} ${c.last_name || ''}`.toLowerCase();
-        const email = (c.email || '').toLowerCase();
-        const phone = (c.phone_number || '');
-        return full.includes(q) || email.includes(q) || phone.includes(q);
-      })
-      .slice(0, 50);
+    this.candidateSearch$.next(this.candidateSearchTerm.trim());
   }
 
   selectCandidateForResolve(candidate: Candidate): void {

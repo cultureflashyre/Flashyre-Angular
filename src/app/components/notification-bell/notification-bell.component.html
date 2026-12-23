@@ -28,7 +28,25 @@
     <div class="popover-body">
       <!-- Super Admin View: Pending Approval Requests (Capped at 5 from last 5 days) -->
       <ng-container *ngIf="isSuperUser">
-        <div *ngIf="pendingRequests.length === 0" class="empty-state">
+        <!-- The super admin's own finished candidate exports -->
+        <div *ngIf="myExports.length > 0" class="notif-list">
+          <div *ngFor="let item of myExports" class="notif-item" [class.unread-item]="isUnread({ created_at: item.ready_at })">
+            <div class="notif-item-icon success">✅</div>
+            <div class="notif-item-content">
+              <div class="notif-item-title"><strong>Candidate export ready</strong></div>
+              <div class="notif-item-meta">
+                <span class="meta-tag">{{ item.candidate_count }} candidates</span>
+                <span class="meta-sep">•</span>
+                <span class="meta-time">{{ item.ready_at | date:'short' }}</span>
+              </div>
+            </div>
+            <div class="notif-item-action">
+              <button type="button" class="action-btn download" (click)="downloadExport(item.id, $event)">Download</button>
+            </div>
+          </div>
+        </div>
+
+        <div *ngIf="pendingRequests.length === 0 && myExports.length === 0" class="empty-state">
           <span class="empty-icon">🔔</span>
           <p class="empty-title">All caught up!</p>
           <p class="empty-sub">No report export requests from the last 5 days.</p>

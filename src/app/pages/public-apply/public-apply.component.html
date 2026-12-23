@@ -207,7 +207,7 @@
               <div class="dropzone-content">
                 <svg class="upload-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11l-8.5 8.5a5 5 0 01-7-7L14 4a3.5 3.5 0 015 5l-8.5 8.5a2 2 0 01-3-3L15 7"/></svg>
                 <span class="upload-text" *ngIf="!selectedFile">Attach your resume</span>
-                <span class="upload-subtext" *ngIf="!selectedFile">PDF, DOC or DOCX, up to 1 MB</span>
+                <span class="upload-subtext" *ngIf="!selectedFile">PDF, DOC or DOCX, up to 2 MB</span>
                 <span class="file-info" *ngIf="selectedFile">{{ selectedFile.name }} ({{ (selectedFile.size / 1024 / 1024) | number:'1.1-2' }} MB)</span>
                 <span class="browse-btn" aria-hidden="true">{{ selectedFile ? 'Change' : 'Browse' }}</span>
               </div>

@@ -17,7 +17,6 @@ import { AdbRequirementService } from '../../services/adb-requirement.service';
 import { LocationAutocompleteService, PlaceSuggestion } from '../../services/location-autocomplete.service';
 import { PollingService } from '../../services/polling.service'; // Import Polling Service
 import { SuperAdminService } from '../../services/super-admin.service';
-import { AtsPipelineEventService, AtsPipelineEvent } from '../../services/ats-pipeline-event.service';
 
 // Custom Validators
 // An empty optional number ('' / null / undefined / NaN) must never fail a cross-field check.
@@ -74,6 +73,7 @@ export function relevantVsTotalValidator(group: AbstractControl): ValidationErro
 }
 
 import { NotificationBellComponent } from '../../components/notification-bell/notification-bell.component';
+import { ApprovalNotificationService } from '../../services/approval-notification.service';
 
 @Component({
   standalone: true,
@@ -122,6 +122,10 @@ export class RecruiterWorkflowCandidate implements OnInit, OnDestroy, AfterViewI
   isAdminUser = false;
   private intakeSearch$ = new Subject<void>();
   private sourcedSearch$ = new Subject<void>();
+  private registeredSearch$ = new Subject<void>();
+  /** The list requests in flight; a newer one cancels the older. */
+  private peopleRequest?: Subscription;
+  private registeredRequest?: Subscription;
   /** Order of the lists by date added; the server sorts so it holds across pages. */
   serverSort: 'newest' | 'oldest' = 'newest';
   registeredCandidates: RegisteredUser[] = [];
@@ -135,12 +139,20 @@ export class RecruiterWorkflowCandidate implements OnInit, OnDestroy, AfterViewI
   isRecruiterUser: boolean = false;
 
   // --- Loading States ---
-  isPageLoading: boolean = true;
   isSourcedLoading: boolean = true;
   isRegisteredLoading: boolean = false;
   hasSourcedLoaded: boolean = false;
   hasRegisteredLoaded: boolean = false;
   isActionLoading: boolean = false;
+  /** The last request for a list failed; what is on screen is from before it. */
+  loadError = false;
+  registeredError = false;
+  private wantedPage = 1;
+  private shownPage = 1;
+  private wantedRegisteredPage = 1;
+  registeredPage = 1;
+  registeredTotal = 0;
+  private loadedRegistered = '';
 
   // --- Form Properties ---
   candidateForm!: FormGroup;
@@ -351,9 +363,11 @@ export class RecruiterWorkflowCandidate implements OnInit, OnDestroy, AfterViewI
   /** Switch in the filter panel: include suggested skills and "mentioned in resume" matches (on by default). */
   includeSuggested = true;
   private loadedSkills = '|true';
+  private loadedQuery = '';
   statisticsData: any = null;
 
   constructor(
+    private approvalNotificationService: ApprovalNotificationService,
     private title: Title,
     private meta: Meta,
     private fb: FormBuilder,
@@ -362,7 +376,6 @@ export class RecruiterWorkflowCandidate implements OnInit, OnDestroy, AfterViewI
     private adbRequirementService: AdbRequirementService,
     private pollingService: PollingService, // Inject Polling Service
     private superAdminService: SuperAdminService,
-    private atsPipelineEventService: AtsPipelineEventService,
     private route: ActivatedRoute,
     private router: Router,
     private places: LocationAutocompleteService
@@ -378,7 +391,8 @@ export class RecruiterWorkflowCandidate implements OnInit, OnDestroy, AfterViewI
     this.isAdminUser = this.isSuperUser || localStorage.getItem('userType') === 'admin';
     this.currentUserId = String(localStorage.getItem('user_id') || localStorage.getItem('userId') || '');
     this.subscriptions.add(this.intakeSearch$.pipe(debounceTime(300)).subscribe(() => this.loadIntake(1)));
-    this.subscriptions.add(this.sourcedSearch$.pipe(debounceTime(300)).subscribe(() => this.loadCandidates(1)));
+    this.subscriptions.add(this.sourcedSearch$.pipe(debounceTime(300)).subscribe(() => this.searchSourced()));
+    this.subscriptions.add(this.registeredSearch$.pipe(debounceTime(300)).subscribe(() => this.loadRegisteredUsers(1)));
     this.loadIntakeSummary();
 
     // Subscribe to query parameters to detect if form_id is passed as a filter
@@ -398,6 +412,11 @@ export class RecruiterWorkflowCandidate implements OnInit, OnDestroy, AfterViewI
 
     this.setupLocationAutocomplete();
     this.loadPlatformSettings();
+    if (this.isSuperUser) {
+      this.subscriptions.add(
+        this.approvalNotificationService.exportPreparing.subscribe(busy => this.isExportingCandidates = busy)
+      );
+    }
 
     // Fetch all rating criteria for the filter dropdown
     this.candidateService.getRatingCriteria().subscribe({
@@ -412,20 +431,6 @@ export class RecruiterWorkflowCandidate implements OnInit, OnDestroy, AfterViewI
         this.onFilterCategoryChange();
       }
     });
-
-    // Real-time ATS pipeline sync via Firebase Firestore
-    const currentUserId = String(localStorage.getItem('user_id') || localStorage.getItem('userId') || '').trim();
-    if (currentUserId) {
-      this.atsPipelineEventService.startListening(currentUserId);
-      this.subscriptions.add(
-        this.atsPipelineEventService.pipelineEvents.subscribe(
-          (event: AtsPipelineEvent) => {
-            console.log('[Candidate Page] Real-time ATS pipeline event received, refreshing candidate table...', event);
-            this.loadCandidates(this.currentPage);
-          }
-        )
-      );
-    }
   }
 
   loadPlatformSettings(): void {
@@ -484,13 +489,12 @@ export class RecruiterWorkflowCandidate implements OnInit, OnDestroy, AfterViewI
 
 
   ngOnDestroy(): void {
-    this.atsPipelineEventService.stopListening();
     if (this.subscriptions) {
       this.subscriptions.unsubscribe();
     }
-    if (this.pollSubscription) {
-      this.pollSubscription.unsubscribe();
-    }
+    this.pollSubscription?.unsubscribe();
+    this.peopleRequest?.unsubscribe();
+    this.registeredRequest?.unsubscribe();
   }
   // =========================================================
   // TAB & DATA LOADING LOGIC
@@ -507,8 +511,12 @@ export class RecruiterWorkflowCandidate implements OnInit, OnDestroy, AfterViewI
       return;
     }
 
-    if (tab === 'registered' && !this.hasRegisteredLoaded && !this.isRegisteredLoading) {
-      this.loadRegisteredUsers();
+    // filters typed on another tab apply here too
+    if (tab === 'registered' && !this.isRegisteredLoading &&
+        (!this.hasRegisteredLoaded || this.loadedRegistered !== this.registeredKey())) {
+      this.loadRegisteredUsers(1);
+    } else if (tab === 'sourced' && this.hasSourcedLoaded && this.serverFiltersChanged()) {
+      this.loadCandidates(1);
     }
 
     // Re-apply filters when switching tabs so view is consistent
@@ -522,24 +530,40 @@ export class RecruiterWorkflowCandidate implements OnInit, OnDestroy, AfterViewI
     }
   }
 
-  loadRegisteredUsers(): void {
+  loadRegisteredUsers(page: number = 1): void {
+    this.registeredRequest?.unsubscribe();
     this.isRegisteredLoading = true;
+    this.registeredError = false;
+    this.wantedRegisteredPage = page;
+    this.loadedRegistered = this.registeredKey();
 
-    this.candidateService.getRegisteredCandidates().subscribe({
+    this.registeredRequest = this.candidateService.getRegisteredCandidates({
+      ...this.filterParams(), q: this.searchQuery.trim() || undefined, sort: this.listSort(), page
+    }).subscribe({
       next: (data) => {
-        // Map to RegisteredUser array
-        this.registeredCandidates = data.map(u => ({ ...u, selected: false }));
-        // Apply default sort/filter
-        this.applyFiltersAndSort();
+        this.registeredPage = page;
+        this.registeredTotal = data.count;
+        this.registeredCandidates = data.results.map(u => ({ ...u, selected: false }));
         this.isRegisteredLoading = false;
         this.hasRegisteredLoaded = true;
+        this.applyFiltersAndSort();
       },
       error: (err) => {
-        console.error("Failed to load registered users", err);
+        console.error('Failed to load registered users', err);
+        this.registeredError = true;
+        this.loadedRegistered = '';
         this.isRegisteredLoading = false;
         this.hasRegisteredLoaded = true;
       }
     });
+  }
+
+  get registeredPages(): number {
+    return Math.max(1, Math.ceil(this.registeredTotal / 30));
+  }
+
+  retryRegistered(): void {
+    this.loadRegisteredUsers(this.wantedRegisteredPage);
   }
 
   // =========================================================
@@ -769,7 +793,6 @@ export class RecruiterWorkflowCandidate implements OnInit, OnDestroy, AfterViewI
         this.intakePeople = data.map(p => this.toRow(p));
         this.isIntakeLoading = false;
         this.hasIntakeLoaded = true;
-        this.isPageLoading = false;
       },
       error: () => {
         this.isIntakeLoading = false;
@@ -878,13 +901,18 @@ export class RecruiterWorkflowCandidate implements OnInit, OnDestroy, AfterViewI
   }
 
   loadCandidates(page: number = 1): void {
+    this.peopleRequest?.unsubscribe();
     this.isSourcedLoading = true;
+    this.loadError = false;
+    this.wantedPage = page;
     this.currentPage = page;
     // Everyone: candidates and people from Needs info, each row tells its `kind`
     const skills = this.skillSearchTerms();
-    this.loadedSkills = skills.join(',') + '|' + this.includeSuggested;
-    this.candidateService.getPeople({
-      page, status: 'all', sort: this.serverSort, formId: this.formIdFilter,
+    this.loadedSkills = this.sourcedKey();
+    this.loadedQuery = this.searchQuery.trim();
+    this.peopleRequest = this.candidateService.getPeople({
+      ...this.filterParams(),
+      page, status: 'all', sort: this.listSort(), formId: this.formIdFilter,
       q: this.searchQuery.trim() || undefined,
       skills, includeSuggested: this.includeSuggested
     }).subscribe({
@@ -895,21 +923,64 @@ export class RecruiterWorkflowCandidate implements OnInit, OnDestroy, AfterViewI
         this.totalPages = Math.ceil(this.totalCount / 30);
         this.nextPageUrl = response.next;
         this.prevPageUrl = response.previous;
+        this.shownPage = page;
 
         this.masterCandidates = data.map((c: any) => this.toRow(c));
-        this.applyFiltersAndSort();
         this.isSourcedLoading = false;
         this.hasSourcedLoaded = true;
-        this.isPageLoading = false;
+        this.applyFiltersAndSort();
       },
       error: (err) => {
         console.error("Failed to load candidates.", err);
+        this.loadError = true;
+        this.loadedSkills = '';
+        this.currentPage = this.shownPage;   // the rows on screen are still that page's
         this.isSourcedLoading = false;
         this.hasSourcedLoaded = true;
-        this.isPageLoading = false;
       }
     });
     this.fetchStatistics();
+  }
+
+  retryLoad(): void {
+    this.loadCandidates(this.wantedPage);
+  }
+
+  /** The filter panel's fields that the server applies. */
+  private filterParams() {
+    const v = this.filterForm?.value || {};
+    const text = (value: any) => String(value ?? '').trim() || undefined;
+    return {
+      name: text(v.name), email: text(v.email), phone: text(v.phone),
+      location: text(v.location), maxCtc: text(v.current_ctc),
+    };
+  }
+
+  private listSort(): 'newest' | 'oldest' | 'a-z' | 'z-a' {
+    return this.currentSort === 'a-z' || this.currentSort === 'z-a' ? this.currentSort : this.serverSort;
+  }
+
+  private sourcedKey(): string {
+    return JSON.stringify([this.filterParams(), this.skillSearchTerms(), this.includeSuggested]);
+  }
+
+  private registeredKey(): string {
+    return JSON.stringify(this.filterParams());
+  }
+
+  private serverFiltersChanged(): boolean {
+    return this.sourcedKey() !== this.loadedSkills;
+  }
+
+  /** After the filters change: ask the server when it applies them, else just re-filter what is shown. */
+  private reloadForFilters(): void {
+    if (this.activeTab === 'sourced' && this.serverFiltersChanged()) {
+      this.loadCandidates(1);
+    } else if (this.activeTab === 'registered' && this.registeredKey() !== this.loadedRegistered) {
+      this.loadRegisteredUsers(1);
+    } else {
+      this.applyFiltersAndSort();
+    }
   }
 
   fetchStatistics(): void {
@@ -932,53 +1003,6 @@ export class RecruiterWorkflowCandidate implements OnInit, OnDestroy, AfterViewI
     // 1. Select the Source Array
     // We create a copy to avoid mutating the master list
     let candidates: any[] = isSourced ? [...this.masterCandidates] : [...this.registeredCandidates];
-
-    // --- SHARED TEXT FILTERS (SUBSTRING MATCH) ---
-
-    // Name Filter
-    if (filterValues.name) {
-      const nameFilter = filterValues.name.toLowerCase();
-      candidates = candidates.filter(c =>
-        `${c.first_name || ''} ${c.last_name || ''}`.toLowerCase().includes(nameFilter)
-      );
-    }
-
-    // Email Filter
-    if (filterValues.email) {
-      const emailFilter = filterValues.email.toLowerCase();
-      candidates = candidates.filter(c => (c.email || '').toLowerCase().includes(emailFilter));
-    }
-
-    // Phone Filter
-    if (filterValues.phone) {
-      const phoneFilter = filterValues.phone.trim();
-      candidates = candidates.filter(c => (c.phone_number || '').includes(phoneFilter));
-    }
-
-    // --- COMPLEX FILTERS (DATA SOURCE DIFFERS) ---
-
-    // Location Filter (Dynamic Substring)
-    if (filterValues.location) {
-      const locFilter = filterValues.location.toLowerCase();
-      candidates = candidates.filter(c => {
-        const val = isSourced ? c.current_location : (c.sourced_data?.current_location || '');
-        // Substring match: "Mountain" matches "Mountain View"
-        return val ? val.toLowerCase().includes(locFilter) : false;
-      });
-    }
-
-    // Skills are searched on the server (whole skill names, every page, ranked); see loadCandidates.
-
-    // CTC Filter (Numerical comparison: Candidate CTC <= Filter CTC)
-    if (filterValues.current_ctc) {
-      const maxCtc = Number(filterValues.current_ctc);
-      if (!isNaN(maxCtc)) {
-        candidates = candidates.filter(c => {
-          const val = Number(isSourced ? c.current_ctc : (c.sourced_data?.current_ctc || 0));
-          return !isNaN(val) && val <= maxCtc;
-        });
-      }
-    }
 
     // --- RATING FILTERS ---
     if (this.filterUnrated) {
@@ -1009,15 +1033,6 @@ export class RecruiterWorkflowCandidate implements OnInit, OnDestroy, AfterViewI
       }
     }
 
-    // --- SORTING ---
-    const fullName = (c: any) => `${c.first_name || ''} ${c.last_name || ''}`;
-    if (this.currentSort === 'a-z') {
-      candidates.sort((a, b) => fullName(a).localeCompare(fullName(b)));
-    } else if (this.currentSort === 'z-a') {
-      candidates.sort((a, b) => fullName(b).localeCompare(fullName(a)));
-    }
-    // newest / oldest come from the server in date order; nothing to re-sort here
-
     // 2. Assign Back to Display Array
     if (isSourced) {
       this.displayCandidates = candidates;
@@ -1032,11 +1047,7 @@ export class RecruiterWorkflowCandidate implements OnInit, OnDestroy, AfterViewI
   }
 
   applyFiltersFromPanel(): void {
-    if (this.skillsSearchChanged()) {
-      this.loadCandidates(1);
-    } else {
-      this.applyFiltersAndSort();
-    }
+    this.reloadForFilters();
     this.isFilterPanelVisible = false;
   }
 
@@ -1044,10 +1055,6 @@ export class RecruiterWorkflowCandidate implements OnInit, OnDestroy, AfterViewI
   skillSearchTerms(): string[] {
     const raw = String(this.filterForm?.value?.skills || '');
     return raw.split(',').map(s => s.trim()).filter(Boolean);
-  }
-
-  private skillsSearchChanged(): boolean {
-    return (this.skillSearchTerms().join(',') + '|' + this.includeSuggested) !== this.loadedSkills;
   }
 
   onIncludeSuggestedChange(event: Event): void {
@@ -1065,9 +1072,7 @@ export class RecruiterWorkflowCandidate implements OnInit, OnDestroy, AfterViewI
   }
 
   clearFilters(): void {
-    const hadSkills = this.skillSearchTerms().length > 0;
     this.filterForm.reset({ name: '', location: '', skills: '', current_ctc: '', email: '', phone: '' });
-    if (hadSkills) { this.loadCandidates(1); }
     this.filterOverallRating = '';
     this.filterUnrated = false;
     this.activeCriteriaFilters = [];
@@ -1081,7 +1086,7 @@ export class RecruiterWorkflowCandidate implements OnInit, OnDestroy, AfterViewI
         queryParamsHandling: 'merge'
       });
     }
-    this.applyFiltersAndSort();
+    this.reloadForFilters();
     this.isFilterPanelVisible = false;
   }
 
@@ -1125,17 +1130,19 @@ export class RecruiterWorkflowCandidate implements OnInit, OnDestroy, AfterViewI
 
   sortCandidates(event: Event): void {
     this.currentSort = (event.target as HTMLSelectElement).value;
+    // The server sorts, so the order holds across all pages
     if (this.currentSort === 'newest' || this.currentSort === 'oldest') {
-      // Date order is decided by the server so it holds across all pages
       this.serverSort = this.currentSort;
       if (this.activeTab === 'needs_info') {
         this.loadIntake(1);
-      } else if (this.activeTab === 'sourced') {
-        this.loadCandidates(1);
+        return;
       }
-      return;
     }
-    this.applyFiltersAndSort();
+    if (this.activeTab === 'sourced') {
+      this.loadCandidates(1);
+    } else if (this.activeTab === 'registered') {
+      this.loadRegisteredUsers(1);
+    }
   }
 
   // =========================================================
@@ -1152,10 +1159,8 @@ export class RecruiterWorkflowCandidate implements OnInit, OnDestroy, AfterViewI
       this.isActionLoading = true;
       this.candidateService.deleteRegisteredUser(userId).subscribe({
         next: () => {
-          // Remove from master list
-          this.registeredCandidates = this.registeredCandidates.filter(u => u.user_id !== userId);
-          // Re-apply filter to update display list
-          this.applyFiltersAndSort();
+          const lastOfPage = this.registeredCandidates.length === 1 && this.registeredPage > 1;
+          this.loadRegisteredUsers(lastOfPage ? this.registeredPage - 1 : this.registeredPage);
 
           this.isActionLoading = false;
           this.showAlert('User account deleted successfully.', ['Close']);
@@ -1707,9 +1712,9 @@ export class RecruiterWorkflowCandidate implements OnInit, OnDestroy, AfterViewI
 
     if (!file) { return; }
 
-    const maxSizeInBytes = 5 * 1024 * 1024;
+    const maxSizeInBytes = 2 * 1024 * 1024;
     if (file.size > maxSizeInBytes) {
-      alert('File is too large. Max 5 MB.');
+      alert('File is too large. Max 2 MB.');
       target.value = '';
       return;
     }
@@ -2319,23 +2324,12 @@ export class RecruiterWorkflowCandidate implements OnInit, OnDestroy, AfterViewI
   exportCandidatesData(): void {
     if (!this.isSuperUser) return;
     this.isExportingCandidates = true;
-    this.superAdminService.exportCandidates().subscribe({
-      next: (blob: Blob) => {
-        const url = window.URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = 'candidates_export.zip';
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        window.URL.revokeObjectURL(url);
-        this.isExportingCandidates = false;
-        this.showAlert('Export completed successfully.', ['Close']);
-      },
+    this.approvalNotificationService.startCandidateExport().subscribe({
+      next: () => this.showAlert('Your export is being prepared. The notification bell will offer the download when it is ready.', ['Close']),
       error: (err) => {
         console.error('Export error:', err);
         this.isExportingCandidates = false;
-        this.showAlert('Failed to export candidate data.', ['Close']);
+        this.showAlert('Failed to start the candidate export.', ['Close']);
       }
     });
   }
@@ -2564,7 +2558,9 @@ export class RecruiterWorkflowCandidate implements OnInit, OnDestroy, AfterViewI
     const vals = this.filterForm.value;
     if (vals.name) chips.push({ label: 'Name', value: vals.name, key: 'name' });
     if (vals.location) chips.push({ label: 'Location', value: vals.location, key: 'location' });
-    if (vals.skills) chips.push({ label: 'Skills', value: vals.skills, key: 'skills' });
+    for (const skill of this.skillSearchTerms()) {
+      chips.push({ label: 'Skill', value: skill, key: `skill:${skill}` });
+    }
     if (vals.current_ctc) chips.push({ label: 'CTC', value: vals.current_ctc, key: 'current_ctc' });
     if (vals.email) chips.push({ label: 'Email', value: vals.email, key: 'email' });
     if (vals.phone) chips.push({ label: 'Phone', value: vals.phone, key: 'phone' });
@@ -2583,10 +2579,40 @@ export class RecruiterWorkflowCandidate implements OnInit, OnDestroy, AfterViewI
       this.searchQuery = '';
       this.onSearchChange();
       return;
+    } else if (key.startsWith('skill:')) {
+      this.setSkillTerms(this.skillSearchTerms().filter(s => s !== key.slice('skill:'.length)));
     } else {
       this.filterForm.get(key)?.setValue('');
     }
-    this.applyFiltersAndSort();
+    this.reloadForFilters();
+  }
+
+  /** The delayed search. Enter may already have asked for exactly what is typed now. */
+  searchSourced(): void {
+    if (this.searchQuery.trim() === this.loadedQuery && !this.serverFiltersChanged()) { return; }
+    this.loadCandidates(1);
+  }
+
+  trackChip(_index: number, chip: { key: string }): string {
+    return chip.key;
+  }
+
+  /** Enter in the search box: the text becomes a skill pill, and the box is ready for the next one. */
+  onSearchEnter(): void {
+    if (this.activeTab !== 'sourced') { return; }
+    const typed = this.searchQuery.split(',').map(s => s.trim()).filter(Boolean);
+    if (!typed.length) { return; }
+    const terms = this.skillSearchTerms();
+    for (const skill of typed) {
+      if (!terms.some(t => t.toLowerCase() === skill.toLowerCase())) { terms.push(skill); }
+    }
+    this.searchQuery = '';
+    this.setSkillTerms(terms);
+    this.loadCandidates(1);
+  }
+
+  private setSkillTerms(terms: string[]): void {
+    this.filterForm.get('skills')?.setValue(terms.join(', '));
   }
 
   onSearchChange(): void {
@@ -2595,11 +2621,7 @@ export class RecruiterWorkflowCandidate implements OnInit, OnDestroy, AfterViewI
       return;
     }
     if (this.activeTab === 'registered') {
-      // Registered users are loaded as one full list, so filtering by name or email covers all of them
-      const q = (this.searchQuery || '').trim();
-      this.filterForm?.get('name')?.setValue(q.includes('@') ? '' : q);
-      this.filterForm?.get('email')?.setValue(q.includes('@') ? q : '');
-      this.applyFiltersAndSort();
+      this.registeredSearch$.next();
       return;
     }
     // Sourced Database: searched on the server across every page (partial, case-insensitive), back to page 1

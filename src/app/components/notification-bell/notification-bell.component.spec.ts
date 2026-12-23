@@ -16,6 +16,7 @@ describe('NotificationBellComponent', () => {
   let totalRecentCount$: BehaviorSubject<number>;
   let pendingRequests$: BehaviorSubject<any[]>;
   let myApprovedRequests$: BehaviorSubject<any[]>;
+  let myExports$: BehaviorSubject<any[]>;
 
   beforeEach(async () => {
     pendingCount$ = new BehaviorSubject<number>(0);
@@ -24,6 +25,7 @@ describe('NotificationBellComponent', () => {
     totalRecentCount$ = new BehaviorSubject<number>(0);
     pendingRequests$ = new BehaviorSubject<any[]>([]);
     myApprovedRequests$ = new BehaviorSubject<any[]>([]);
+    myExports$ = new BehaviorSubject<any[]>([]);
 
     mockNotificationService = {
       pendingCount: pendingCount$.asObservable(),
@@ -32,6 +34,8 @@ describe('NotificationBellComponent', () => {
       totalRecentCount: totalRecentCount$.asObservable(),
       pendingRequests: pendingRequests$.asObservable(),
       myApprovedRequests: myApprovedRequests$.asObservable(),
+      myExports: myExports$.asObservable(),
+      downloadExport: jasmine.createSpy('downloadExport'),
       markNotificationsAsSeen: jasmine.createSpy('markNotificationsAsSeen').and.callFake(() => {
         unreadCount$.next(0);
       }),
@@ -142,5 +146,16 @@ describe('NotificationBellComponent', () => {
 
     expect(component.isOpen).toBeFalse();
     expect(mockNotificationService.markNotificationsAsSeen).toHaveBeenCalled();
+  });
+
+  it('offers a finished export to the super admin who started it', () => {
+    component.isSuperUser = true;
+    component.isOpen = true;
+    myExports$.next([{ id: '7', candidate_count: 12, ready_at: new Date().toISOString() }]);
+    fixture.detectChanges();
+    const button: HTMLButtonElement = fixture.nativeElement.querySelector('.action-btn.download');
+    expect(fixture.nativeElement.textContent).toContain('Candidate export ready');
+    button.click();
+    expect(mockNotificationService.downloadExport).toHaveBeenCalledWith('7');
   });
 });

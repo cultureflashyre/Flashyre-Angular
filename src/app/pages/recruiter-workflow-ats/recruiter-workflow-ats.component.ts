@@ -1,6 +1,7 @@
 import { Component, OnInit, OnDestroy } from '@angular/core';
 import { Title, Meta } from '@angular/platform-browser';
-import { Subscription } from 'rxjs';
+import { Subject, Subscription } from 'rxjs';
+import { debounceTime } from 'rxjs/operators';
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import { CdkDragDrop, moveItemInArray, transferArrayItem, DragDropModule } from '@angular/cdk/drag-drop';
@@ -10,7 +11,6 @@ import { FormsModule } from '@angular/forms';
 import { AtsWorkflowService } from '../../services/ats-workflow.service';
 import { RecruiterWorkflowCandidateService } from '../../services/recruiter-workflow-candidate.service';
 import { AdbRequirementService } from '../../services/adb-requirement.service';
-import { AtsPipelineEventService, AtsPipelineEvent } from '../../services/ats-pipeline-event.service';
 
 // Components
 import { RecruiterSidebarComponent } from '../../components/recruiter-sidebar/recruiter-sidebar.component';
@@ -59,8 +59,14 @@ export class RecruiterWorkflowAtsComponent implements OnInit, OnDestroy {
 
   // --- ADD CANDIDATE STATE ---
   showAddCandidate = false;
-  allCandidates: any[] = [];
   filteredCandidates: any[] = [];
+  /** The "Add Candidate" panel searches the server; these describe the answer on screen. */
+  talentTotal = 0;
+  isLoadingTalent = false;
+  talentError = false;
+  private talentTerm = '';
+  private talentRequest?: Subscription;
+  private talentSearch$ = new Subject<string>();
   cooldownMonths: number = 6;
 
   // --- CANDIDATE DETAILS MODAL STATE ---
@@ -100,8 +106,7 @@ export class RecruiterWorkflowAtsComponent implements OnInit, OnDestroy {
     private router: Router,
     private atsService: AtsWorkflowService,
     private candidateService: RecruiterWorkflowCandidateService,
-    private reqService: AdbRequirementService,
-    private atsPipelineEventService: AtsPipelineEventService
+    private reqService: AdbRequirementService
   ) {
     this.title.setTitle('Recruiter-Workflow-ATS - Flashyre');
   }
@@ -133,30 +138,17 @@ export class RecruiterWorkflowAtsComponent implements OnInit, OnDestroy {
         }
 
         this.loadPipeline();
-        this.loadAllCandidates();
         this.loadPlatformSettings();
       }
     });
 
-    // Real-time multi-recruiter ATS pipeline sync
-    const currentUserId = String(localStorage.getItem('user_id') || localStorage.getItem('userId') || '').trim();
-    if (currentUserId) {
-      this.atsPipelineEventService.startListening(currentUserId);
-      this.subscriptions.add(
-        this.atsPipelineEventService.pipelineEvents.subscribe(
-          (event: AtsPipelineEvent) => {
-            if (event.job_requirement_id && Number(event.job_requirement_id) === Number(this.jobId)) {
-              console.log('[ATS Page] Real-time pipeline event received for current job, refreshing pipeline...', event);
-              this.loadPipeline();
-            }
-          }
-        )
-      );
-    }
+    this.subscriptions.add(
+      this.talentSearch$.pipe(debounceTime(300)).subscribe(term => this.loadTalent(term))
+    );
   }
 
   ngOnDestroy(): void {
-    this.atsPipelineEventService.stopListening();
+    this.talentRequest?.unsubscribe();
     this.subscriptions.unsubscribe();
   }
 
@@ -299,13 +291,26 @@ export class RecruiterWorkflowAtsComponent implements OnInit, OnDestroy {
     };
   }
 
-  loadAllCandidates() {
-    this.candidateService.getCandidates(1, false).subscribe(data => {
-      // Since we pass paginate: false, data will be a flat array OR has .results if someone changes the backend unpredictably
-      const candidates = Array.isArray(data) ? data : (data?.results || []);
-      this.allCandidates = candidates;
-      this.filteredCandidates = candidates;
-    });
+  /** Fifty people at most: typing narrows the list on the server. */
+  loadTalent(term: string = this.talentTerm) {
+    this.talentRequest?.unsubscribe();
+    this.talentTerm = term;
+    this.isLoadingTalent = true;
+    this.talentError = false;
+    this.talentRequest = this.candidateService.getPeople({ status: 'complete', pageSize: 50, find: term || undefined })
+      .subscribe({
+        next: (data: any) => {
+          this.filteredCandidates = data?.results || [];
+          this.talentTotal = data?.count || 0;
+          this.isLoadingTalent = false;
+        },
+        error: () => {
+          this.filteredCandidates = [];
+          this.talentTotal = 0;
+          this.talentError = true;
+          this.isLoadingTalent = false;
+        }
+      });
   }
 
   onJobSwitch() {
@@ -559,31 +564,7 @@ export class RecruiterWorkflowAtsComponent implements OnInit, OnDestroy {
   // --- ADD CANDIDATE (Multi-Field Search & Disambiguation) ---
 
   filterCandidates(event: any) {
-    const term = (event.target.value || '').toLowerCase().trim();
-    if (!term) {
-      this.filteredCandidates = this.allCandidates;
-      return;
-    }
-
-    this.filteredCandidates = this.allCandidates.filter(c => {
-      const fullName = `${c.first_name || ''} ${c.last_name || ''}`.toLowerCase();
-      const email = (c.email || '').toLowerCase();
-      const phone = (c.phone_number || '').toLowerCase();
-      const skills = (c.skills || '').toLowerCase();
-      const location = (c.current_location || '').toLowerCase();
-      const sourcer = (c.sourced_by_name || c.recruiter_name || '').toLowerCase();
-      const source = (c.source || '').toLowerCase();
-
-      return (
-        fullName.includes(term) ||
-        email.includes(term) ||
-        phone.includes(term) ||
-        skills.includes(term) ||
-        location.includes(term) ||
-        sourcer.includes(term) ||
-        source.includes(term)
-      );
-    });
+    this.talentSearch$.next((event.target.value || '').trim());
   }
 
   // Helper Methods for Disambiguation & Badges
@@ -660,6 +641,9 @@ export class RecruiterWorkflowAtsComponent implements OnInit, OnDestroy {
       return;
     }
     this.showAddCandidate = !this.showAddCandidate;
+    if (this.showAddCandidate) {
+      this.loadTalent('');
+    }
   }
 
   onPlacedCandidateClick(candidate: any, event?: Event): void {
