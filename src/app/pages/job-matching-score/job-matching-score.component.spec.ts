@@ -1131,18 +1131,18 @@ describe('JobMatchingScoreComponent - Enterprise Test Matrix (60+ Scenarios)', (
       );
       pick();
       expect(text()).toContain('The server is busy. Trying again.');
-      tick(3000);
+      tick(2000);
       fixture.detectChanges();
       expect(tableRows()).toBe(1);
       expect(text()).not.toContain('The server is busy');
     }));
 
-    it('gives up after five tries and offers Retry', fakeAsync(() => {
+    it('keeps trying for a minute, then offers Retry', fakeAsync(() => {
       mockJobScoreService.getTopMatches.and.returnValue(throwError(() => ({ status: 429 })));
       pick();
-      tick(15000);
+      tick(60000);
       fixture.detectChanges();
-      expect(mockJobScoreService.getTopMatches).toHaveBeenCalledTimes(5);
+      expect(mockJobScoreService.getTopMatches).toHaveBeenCalledTimes(30);
       expect(text()).toContain('The server is busy. Please try again in a minute.');
       mockJobScoreService.getTopMatches.and.returnValue(best([row(1)]));
       component.retryLoadScores();

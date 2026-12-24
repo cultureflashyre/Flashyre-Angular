@@ -43,7 +43,7 @@ export class JobMatchingScoreComponent implements OnInit {
   private readonly rankingKeptMs = 30 * 60 * 1000;
   private searchedFromTop = false;
   private busyTimer?: ReturnType<typeof setTimeout>;
-  private readonly busyTries = 5;
+  private readonly busyTries = 30; // 2 s apart: about a minute
   needsSkills = false; // The job lists no skill, so nothing is scored
   generatingIds = new Set<number>(); // Rows whose score is being made
   generateErrors: Record<number, string> = {};
@@ -303,7 +303,7 @@ export class JobMatchingScoreComponent implements OnInit {
       error: (err) => {
         if (err?.status === 429 && tries < this.busyTries) {
           this.isServerBusy = true;
-          this.busyTimer = setTimeout(() => this.loadTop(true, tries + 1), 3000);
+          this.busyTimer = setTimeout(() => this.loadTop(true, tries + 1), 2000);
           return;
         }
         console.error('Error ranking candidates:', err);
