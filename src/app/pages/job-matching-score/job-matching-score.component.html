@@ -391,7 +391,17 @@
 
                     <!-- Score Ring -->
                     <td class="score-cell" data-label="Score">
-                      <div class="score-wrap" (click)="openDetailsModal(candidate)">
+                      <div class="score-pending" *ngIf="candidate.score_pending">
+                        <span class="pending-label">Score pending</span>
+                        <button type="button" class="generate-btn" (click)="generateScore(candidate)"
+                                [disabled]="generatingIds.has(candidate.candidate_id)">
+                          {{ generatingIds.has(candidate.candidate_id) ? 'Generating...' : 'Generate' }}
+                        </button>
+                        <span class="pending-error" role="alert" *ngIf="generateErrors[candidate.candidate_id]">
+                          {{ generateErrors[candidate.candidate_id] }}
+                        </span>
+                      </div>
+                      <div class="score-wrap" *ngIf="!candidate.score_pending" (click)="openDetailsModal(candidate)">
                         <div class="score-ring">
                           <svg viewBox="0 0 36 36">
                             <circle class="ring-track" cx="18" cy="18" r="15.9155" />

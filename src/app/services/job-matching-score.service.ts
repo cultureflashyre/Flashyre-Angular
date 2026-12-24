@@ -35,6 +35,7 @@ export interface ScoredCandidate {
     preferred_location: string;
     score: number;
     breakdown: ScoreBreakdown;
+    score_pending: boolean; // no vector yet: score and breakdown are null
     score_source: 'resume_analyzed' | 'profile_data';
     matched_skills: string[];
     partial_skills: string[];
@@ -95,5 +96,10 @@ export class JobMatchingScoreService {
             url += `&search=${encodeURIComponent(search)}`;
         }
         return this.http.get<JobMatchingResponse>(url);
+    }
+
+    generateVector(candidateId: number): Observable<{ success: boolean }> {
+        const url = `${this.apiUrl}api/job-matching-score/candidates/${candidateId}/vector/`;
+        return this.http.post<{ success: boolean }>(url, {});
     }
 }

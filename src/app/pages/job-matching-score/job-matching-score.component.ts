@@ -27,6 +27,8 @@ export class JobMatchingScoreComponent implements OnInit {
   needsInfoCandidates: NeedsInfoCandidate[] = []; // Filtered needs info list
   skippedCandidates: any[] = []; // Candidates missing embeddings
   needsSkills = false; // The job lists no skill, so nothing is scored
+  generatingIds = new Set<number>(); // Rows whose score is being made
+  generateErrors: Record<number, string> = {};
 
   isLoading = false;
   isInitialLoading = true;
@@ -158,12 +160,14 @@ export class JobMatchingScoreComponent implements OnInit {
     }
 
     this.searchQuery = '';
+    this.generateErrors = {};
     this.loadScores();
   }
 
-  loadScores() {
+  // keepPage: refresh in place, without the loading screen or going back to page 1
+  loadScores(keepPage = false) {
     if (!this.selectedJobId) return;
-    this.isLoading = true;
+    this.isLoading = !keepPage;
     this.errorMessage = '';
 
     // We can pass the search query to the backend as planned, 
@@ -193,8 +197,11 @@ export class JobMatchingScoreComponent implements OnInit {
           c.preferred_location = locObj || '';
         });
 
+        const page = this.displayPage;
         this.computeStats();
         this.applyFilters();
+        if (keepPage) this.goToPage(page);
+        this.generatingIds.clear();
         this.isLoading = false;
       },
       error: (err) => {
@@ -205,6 +212,7 @@ export class JobMatchingScoreComponent implements OnInit {
         this.paginatedCandidates = [];
         this.allNeedsInfoCandidates = [];
         this.needsInfoCandidates = [];
+        this.generatingIds.clear();
         this.isLoading = false;
       }
     });
@@ -214,20 +222,38 @@ export class JobMatchingScoreComponent implements OnInit {
     this.loadScores();
   }
 
+  generateScore(candidate: ScoredCandidate) {
+    const id = candidate.candidate_id;
+    if (this.generatingIds.has(id)) return;
+    this.generatingIds.add(id);
+    delete this.generateErrors[id];
+
+    this.jobScoreService.generateVector(id).subscribe({
+      next: () => this.loadScores(true),
+      error: (err) => {
+        const error = err?.error?.error;
+        this.generateErrors[id] = (typeof error === 'string' ? error : error?.message)
+          || 'Could not generate the score. Please try again.';
+        this.generatingIds.delete(id);
+      }
+    });
+  }
+
   computeStats() {
     this.strongMatchCount = 0;
     this.moderateCount = 0;
     let totalScore = 0;
 
-    this.allCandidatesScores.forEach(c => {
+    const scored = this.allCandidatesScores.filter(c => !c.score_pending);
+    scored.forEach(c => {
       const score = c.score || 0;
       if (score >= 80) this.strongMatchCount++;
       else if (score >= 50) this.moderateCount++;
       totalScore += score;
     });
 
-    if (this.allCandidatesScores.length > 0) {
-      this.avgScore = Math.round(totalScore / this.allCandidatesScores.length);
+    if (scored.length > 0) {
+      this.avgScore = Math.round(totalScore / scored.length);
     } else {
       this.avgScore = 0;
     }
@@ -271,6 +297,9 @@ export class JobMatchingScoreComponent implements OnInit {
 
     // Sort by match score (high to low vs low to high)
     this.candidatesScores.sort((a, b) => {
+      if (a.score_pending || b.score_pending) {
+        return Number(!!a.score_pending) - Number(!!b.score_pending); // unscored stay last
+      }
       const scoreA = Number(a.score) || 0;
       const scoreB = Number(b.score) || 0;
       return this.scoreSortOrder === 'desc' ? scoreB - scoreA : scoreA - scoreB;

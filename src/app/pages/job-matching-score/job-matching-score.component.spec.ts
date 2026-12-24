@@ -4,7 +4,7 @@ import { JobMatchingScoreService } from '../../services/job-matching-score.servi
 import { AdbRequirementService } from '../../services/adb-requirement.service';
 import { RecruiterWorkflowCandidateService } from '../../services/recruiter-workflow-candidate.service';
 import { ApprovalNotificationService } from '../../services/approval-notification.service';
-import { of, throwError } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { provideRouter } from '@angular/router';
 import { By } from '@angular/platform-browser';
 
@@ -53,7 +53,7 @@ describe('JobMatchingScoreComponent - Enterprise Test Matrix (60+ Scenarios)', (
   }
 
   beforeEach(async () => {
-    mockJobScoreService = jasmine.createSpyObj('JobMatchingScoreService', ['getMatchingScores']);
+    mockJobScoreService = jasmine.createSpyObj('JobMatchingScoreService', ['getMatchingScores', 'generateVector']);
     mockAdbRequirementService = jasmine.createSpyObj('AdbRequirementService', ['getActiveRequirementsList']);
     mockCandidateService = jasmine.createSpyObj('RecruiterWorkflowCandidateService', ['getCandidateRatings']);
 
@@ -937,5 +937,84 @@ describe('JobMatchingScoreComponent - Enterprise Test Matrix (60+ Scenarios)', (
       fixture.detectChanges();
       expect(fixture.nativeElement.textContent).not.toContain('Add skills to this requirement');
     });
+  });
+
+  describe('A candidate without a vector', () => {
+    const waiting = () => createMockCandidate({
+      candidate_id: 103, name: 'Cara New', score: null, breakdown: null, score_pending: true
+    });
+    const answer = (candidates: any[]) => of({
+      candidates, needs_info_candidates: [], skipped_candidates: []
+    } as any);
+    const scored = () => createMockCandidate({ candidate_id: 101, score: 85 });
+
+    function open(candidates: any[]): void {
+      mockJobScoreService.getMatchingScores.and.returnValue(answer(candidates));
+      component.selectedJobId = 10;
+      component.onJobSelect();
+      fixture.detectChanges();
+    }
+
+    const button = (): HTMLButtonElement => fixture.nativeElement.querySelector('.generate-btn');
+
+    it('shows "Score pending" and a Generate button instead of a score', () => {
+      open([waiting()]);
+      const cell = fixture.nativeElement.querySelector('.score-cell');
+      expect(cell.textContent).toContain('Score pending');
+      expect(cell.querySelector('.score-ring')).toBeNull();
+      expect(button().textContent).toContain('Generate');
+    });
+
+    it('is left out of the average and stays last in either sort order', () => {
+      open([scored(), waiting()]);
+      expect(component.avgScore).toBe(85);
+      component.toggleScoreSort();
+      expect(component.candidatesScores.map(c => c.candidate_id)).toEqual([101, 103]);
+      component.toggleScoreSort();
+      expect(component.candidatesScores.map(c => c.candidate_id)).toEqual([101, 103]);
+    });
+
+    it('gets its score after Generate, without leaving the page being read', () => {
+      const many = Array.from({ length: 30 }, (_, i) => createMockCandidate({ candidate_id: 200 + i }));
+      open([...many, waiting()]);
+      component.goToPage(2);
+      fixture.detectChanges();
+      mockJobScoreService.generateVector.and.returnValue(of({ success: true }));
+      mockJobScoreService.getMatchingScores.and.returnValue(
+        answer([...many, createMockCandidate({ candidate_id: 103, score: 40, score_pending: false })])
+      );
+      button().click();
+      fixture.detectChanges();
+      expect(mockJobScoreService.generateVector).toHaveBeenCalledOnceWith(103);
+      expect(component.displayPage).toBe(2);
+      expect(button()).toBeNull();
+      expect(fixture.nativeElement.querySelector('.score-text').textContent.trim()).toBe('40');
+    });
+
+    it('cannot be asked twice while it is working', () => {
+      open([waiting()]);
+      const request = new Subject<{ success: boolean }>();
+      mockJobScoreService.generateVector.and.returnValue(request);
+      button().click();
+      fixture.detectChanges();
+      expect(button().disabled).toBeTrue();
+      component.generateScore(component.paginatedCandidates[0]);
+      expect(mockJobScoreService.generateVector).toHaveBeenCalledTimes(1);
+    });
+
+    for (const body of [
+      { error: 'This candidate has no skills.' },
+      { error: { message: 'This candidate has no skills.' } }
+    ]) {
+      it('says on the row why no score could be made', () => {
+        open([waiting()]);
+        mockJobScoreService.generateVector.and.returnValue(throwError(() => ({ error: body })));
+        button().click();
+        fixture.detectChanges();
+        const cell = fixture.nativeElement.querySelector('.score-cell');
+        expect(cell.textContent).toContain('This candidate has no skills.');
+        expect(button().disabled).toBeFalse();
+      });
+    }
   });
 });
