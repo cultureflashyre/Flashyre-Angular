@@ -172,7 +172,7 @@
             <div class="toolbar">
               <div class="search">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-                <input type="text" id="candidateSearchInput" aria-label="Search candidates by name, email, or phone" placeholder="Search by name, email, phone..." [(ngModel)]="searchQuery" (ngModelChange)="onSearchChange()" />
+                <input type="text" id="candidateSearchInput" aria-label="Search candidates by name, email, or phone" placeholder="Search by name, email, phone..." [(ngModel)]="searchQuery" (ngModelChange)="onSearchChange()" (blur)="validateSearchInput(searchQuery)" />
               </div>
               <button type="button" class="sort-toggle-btn" (click)="toggleScoreSort()" [title]="'Sort: ' + sortLabel">
                 <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -187,7 +187,7 @@
           </div>
 
           <div class="results-bar">
-            <div class="results-text">Showing <strong>{{ visibleCandidates.length }}</strong> of <strong>{{ view === 'top' ? candidatesScores.length : totalCandidates }}</strong> candidates</div>
+            <div class="results-text">Showing <strong>{{ visibleCandidates.length }}</strong> of <strong>{{ view === 'top' ? candidatesScores.length : totalCandidates }}</strong> candidates<span *ngIf="activeSearch"> matching “{{ activeSearch }}”</span></div>
             <div class="list-note" *ngIf="view === 'all' && hasMore">Sorting and counts cover the candidates loaded so far.</div>
           </div>
 
@@ -201,11 +201,11 @@
                     <th class="col-role">Role & Experience</th>
                     <th class="col-loc">Location</th>
                     <th class="col-skill">Skill Match</th>
-                    <th class="col-score sortable-col" (click)="toggleScoreSort()" title="Click to sort by match score">
-                      <div class="sortable-col-header">
+                    <th class="col-score sortable-col" [attr.aria-sort]="sortOrder === 'desc' ? 'descending' : sortOrder === 'asc' ? 'ascending' : 'none'">
+                      <button type="button" class="sortable-col-header" (click)="toggleScoreSort()" title="Sort by match score">
                         <span>Match Score</span>
-                        <span class="sort-col-icon">{{ sortOrder === 'latest' ? '↕' : sortOrder === 'desc' ? '▼' : '▲' }}</span>
-                      </div>
+                        <span class="sort-col-icon" aria-hidden="true">{{ sortOrder === 'latest' ? '↕' : sortOrder === 'desc' ? '▼' : '▲' }}</span>
+                      </button>
                     </th>
                     <th class="col-rate">Rating</th>
                   </tr>
@@ -217,7 +217,7 @@
                       <div class="cand-id">
                         <div class="cand-av" [ngClass]="getAvatarColor(i)">{{ getInitials(candidate.name) }}</div>
                         <div>
-                          <div class="cand-name" (click)="openProfileModal(candidate)">{{ candidate.name }}</div>
+                          <button type="button" class="cand-name" [title]="candidate.name" (click)="openProfileModal(candidate)">{{ candidate.name }}</button>
                           <span class="score-source-tag" [ngClass]="getScoreSourceTag(candidate).cssClass">
                             {{ getScoreSourceTag(candidate).label }}
                           </span>
@@ -393,7 +393,7 @@
                     <td data-label="Location">
                       <div class="meta-row">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
-                        {{ candidate.preferred_location || candidate.current_location || 'Not Specified' }}
+                        <span class="loc-text" [title]="candidate.preferred_location || candidate.current_location || ''">{{ candidate.preferred_location || candidate.current_location || 'Not Specified' }}</span>
                       </div>
                     </td>
 
@@ -419,7 +419,10 @@
                           {{ generateErrors[candidate.candidate_id] }}
                         </span>
                       </div>
-                      <div class="score-wrap" *ngIf="!candidate.score_pending" (click)="openDetailsModal(candidate)">
+                      <div class="score-wrap" *ngIf="!candidate.score_pending" role="button" tabindex="0"
+                           [attr.aria-label]="'Score breakdown for ' + candidate.name + ': ' + (candidate.score | number:'1.0-0') + '%, ' + getScoreBandText(candidate.score)"
+                           (click)="openDetailsModal(candidate)" (keydown.enter)="openDetailsModal(candidate); $event.preventDefault()"
+                           (keydown.space)="openDetailsModal(candidate); $event.preventDefault()">
                         <div class="score-ring">
                           <svg viewBox="0 0 36 36">
                             <circle class="ring-track" cx="18" cy="18" r="15.9155" />
@@ -469,10 +472,10 @@
 
                     <!-- Rating -->
                     <td data-label="Rating">
-                      <div *ngIf="candidate.latest_rating_score" class="rating-badge rated clickable-badge" (click)="openRatingHistoryModal(candidate)">
+                      <button type="button" *ngIf="candidate.latest_rating_score" class="rating-badge rated clickable-badge" [attr.aria-label]="'Rating history for ' + candidate.name + ': ' + candidate.latest_rating_score" (click)="openRatingHistoryModal(candidate)">
                         <svg viewBox="0 0 24 24" fill="currentColor"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
                         {{ candidate.latest_rating_score }}
-                      </div>
+                      </button>
                       <div *ngIf="!candidate.latest_rating_score" class="rating-badge unrated">—</div>
                     </td>
                   </tr>
@@ -520,7 +523,7 @@
      DETAILED SCORE MODAL
      ==================================================================== -->
 <div class="modal-overlay" *ngIf="selectedCandidateDetails" (click)="closeDetailsModal()">
-  <div class="modal" (click)="$event.stopPropagation()" role="dialog" aria-modal="true" aria-label="Detailed Score Breakdown Modal">
+  <div class="modal" (click)="$event.stopPropagation()" appDialogFocus role="dialog" aria-modal="true" aria-label="Detailed Score Breakdown Modal">
     <!-- Header -->
     <div class="modal-head">
       <div class="modal-head-av" [ngClass]="getAvatarColor(0)">
@@ -543,7 +546,8 @@
       <!-- Final Score Banner -->
       <div class="final-banner" [ngClass]="getScoreBandClass(selectedCandidateDetails.score)">
         <div class="final-banner-icon">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+          <svg class="icon-tick" *ngIf="selectedCandidateDetails.score >= 50" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+          <svg class="icon-weak" *ngIf="selectedCandidateDetails.score < 50" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="6" x2="12" y2="13"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
         </div>
         <div class="final-banner-text">
           <div class="final-banner-label">Overall Match</div>
@@ -650,7 +654,7 @@
      ==================================================================== -->
 <ng-container *ngIf="showProfileModal && selectedProfileDetails">
   <div class="elegant-modal-backdrop" (click)="closeProfileModal()">
-    <div class="elegant-modal-content" (click)="$event.stopPropagation()" role="dialog" aria-modal="true" aria-label="Candidate Profile Details Modal">
+    <div class="elegant-modal-content" (click)="$event.stopPropagation()" appDialogFocus role="dialog" aria-modal="true" aria-label="Candidate Profile Details Modal">
       <div class="elegant-header">
         <div class="candidate-identity">
           <div class="candidate-avatar">
@@ -705,7 +709,7 @@
             </div>
             <div class="info-item">
               <span class="info-label">Notice Period</span>
-              <span class="info-value" style="color: #d97706;">{{ selectedProfileDetails.notice_period || 'N/A' }}</span>
+              <span class="info-value" style="color: #b45309;">{{ selectedProfileDetails.notice_period || 'N/A' }}</span>
             </div>
           </div>
           <div class="info-grid-3" style="margin-top: 20px;">
@@ -740,7 +744,7 @@
             <div class="info-item">
               <span class="info-label" style="margin-bottom: 8px;">Resume</span>
               <ng-container *ngIf="profileDetails">
-              <div *ngIf="profileDetails.has_resume; else noResume" class="resume-card" (click)="openResume()">
+              <button type="button" *ngIf="profileDetails.has_resume; else noResume" class="resume-card" (click)="openResume()">
                 <div class="resume-info">
                   <svg class="file-icon" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"></path>
@@ -749,10 +753,10 @@
                   <span class="resume-text">View Resume</span>
                 </div>
                 <span class="view-link">Open &rarr;</span>
-              </div>
+              </button>
               <ng-template #noResume>
                 <div class="resume-card" style="cursor: default; opacity: 0.7; background: #f9fafb;">
-                  <span class="resume-text" style="font-weight: 400; color: #999;">No Resume Attached</span>
+                  <span class="resume-text" style="font-weight: 400; color: #5b6779;">No Resume Attached</span>
                 </div>
               </ng-template>
               </ng-container>
@@ -780,7 +784,7 @@
      ==================================================================== -->
 <ng-container *ngIf="showRatingHistoryModal && selectedCandidateForRating">
   <div class="elegant-modal-backdrop" (click)="closeRatingHistoryModal()">
-    <div class="elegant-modal-content" (click)="$event.stopPropagation()" style="width: 650px;" role="dialog" aria-modal="true" aria-label="Candidate Rating History Modal">
+    <div class="elegant-modal-content" (click)="$event.stopPropagation()" style="width: 650px;" appDialogFocus role="dialog" aria-modal="true" aria-label="Candidate Rating History Modal">
       
       <!-- Header -->
       <div class="elegant-header">

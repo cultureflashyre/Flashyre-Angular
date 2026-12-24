@@ -1,5 +1,6 @@
 import { Component, OnInit, HostListener } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { DialogFocusDirective } from './dialog-focus.directive';
 import { FormsModule } from '@angular/forms';
 import { RouterModule } from '@angular/router';
 import { Subscription } from 'rxjs';
@@ -13,7 +14,7 @@ import { RecruiterWorkflowCandidateService } from '../../services/recruiter-work
   selector: 'app-job-matching-score',
   templateUrl: './job-matching-score.component.html',
   styleUrls: ['./job-matching-score.component.css'],
-  imports: [CommonModule, FormsModule, RecruiterSidebarComponent, RouterModule]
+  imports: [CommonModule, FormsModule, RecruiterSidebarComponent, RouterModule, DialogFocusDirective]
 })
 export class JobMatchingScoreComponent implements OnInit {
   availableJobs: any[] = [];
@@ -170,6 +171,7 @@ export class JobMatchingScoreComponent implements OnInit {
         // The endpoint returns a direct list now, not paginated
         this.availableJobs = Array.isArray(res) ? res : [];
         this.isInitialLoading = false;
+        this.reopenLastJob();
       },
       error: (err) => {
         console.error('Error loading jobs:', err);
@@ -179,8 +181,28 @@ export class JobMatchingScoreComponent implements OnInit {
     });
   }
 
+  // Coming back to the page shows the job that was open (its ranking is still kept too)
+  private reopenLastJob() {
+    if (this.selectedJobId) return;
+    try {
+      const last = JSON.parse(sessionStorage.getItem('jobMatching.job') || 'null');
+      if (last?.user !== localStorage.getItem('user_id')) return;
+      if (!this.availableJobs.some(job => job.id === last.job)) return;
+      this.selectedJobId = last.job;
+      this.onJobSelect();
+    } catch {
+      // nothing usable kept: the Recruiter picks a job
+    }
+  }
+
   onJobSelect() {
     if (!this.selectedJobId) return;
+    try {
+      const last = { user: localStorage.getItem('user_id'), job: this.selectedJobId };
+      sessionStorage.setItem('jobMatching.job', JSON.stringify(last));
+    } catch {
+      // storage full or blocked
+    }
     
     const job = this.availableJobs.find(j => j.id === this.selectedJobId);
     if (job) {
@@ -445,7 +467,7 @@ export class JobMatchingScoreComponent implements OnInit {
   }
 
   onSearchChange() {
-    this.validateSearchInput(this.searchQuery);
+    this.searchValidationError = ''; // judged when the box is left, not half typed
     // Debounce the search input for better performance
     if (this.searchTimeout) {
       clearTimeout(this.searchTimeout);

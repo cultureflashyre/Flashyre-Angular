@@ -1394,4 +1394,156 @@ describe('JobMatchingScoreComponent - Enterprise Test Matrix (60+ Scenarios)', (
       expect(mockJobScoreService.getTopMatches).toHaveBeenCalledTimes(2);
     });
   });
+
+  describe('Keyboard and pop-up windows', () => {
+    const el = <T extends HTMLElement = HTMLElement>(css: string): T => fixture.nativeElement.querySelector(css);
+    const key = (target: Element, name: string, shiftKey = false) => {
+      const event = new KeyboardEvent('keydown', { key: name, shiftKey, bubbles: true, cancelable: true });
+      target.dispatchEvent(event);
+      fixture.detectChanges();
+      return event;
+    };
+
+    beforeEach(() => {
+      component.selectedJobId = 10;
+      component.onJobSelect();
+      fixture.detectChanges();
+    });
+
+    it('opens a profile and a rating history from real buttons', () => {
+      expect(el('.cand-name').tagName).toBe('BUTTON');
+      expect(el('.rating-badge.clickable-badge').tagName).toBe('BUTTON');
+    });
+
+    for (const name of ['Enter', ' ']) {
+      it(`opens the score breakdown with "${name}"`, () => {
+        const score = el('.score-wrap');
+        expect(score.getAttribute('tabindex')).toBe('0');
+        expect(score.getAttribute('role')).toBe('button');
+        expect(score.getAttribute('aria-label')).toContain('Alice Smith');
+        const event = key(score, name);
+        expect(component.selectedCandidateDetails).not.toBeNull();
+        expect(event.defaultPrevented).toBeTrue();
+      });
+    }
+
+    it('sorts from a button in the column heading, and announces the order', () => {
+      const heading = el('th.col-score');
+      expect(heading.getAttribute('aria-sort')).toBe('none');
+      heading.querySelector('button')!.click();
+      fixture.detectChanges();
+      expect(component.sortOrder).toBe('desc');
+      expect(heading.getAttribute('aria-sort')).toBe('descending');
+      heading.querySelector('button')!.click();
+      fixture.detectChanges();
+      expect(heading.getAttribute('aria-sort')).toBe('ascending');
+    });
+
+    for (const [trigger, close] of [
+      ['.cand-name', '.elegant-modal-content .action-icon-btn'],
+      ['.score-wrap', '.modal .modal-close'],
+      ['.rating-badge.clickable-badge', '.elegant-modal-content .action-icon-btn'],
+    ]) {
+      it(`moves focus into the window opened by ${trigger}, keeps Tab inside, and gives it back`, () => {
+        const opener = el(trigger);
+        opener.focus();
+        opener.click();
+        fixture.detectChanges();
+        const dialog = el('[role="dialog"]');
+        expect(document.activeElement).toBe(dialog);
+        const inside = Array.from(dialog.querySelectorAll<HTMLElement>('button, [href], [tabindex="0"]'));
+        const first = inside[0];
+        const last = inside[inside.length - 1];
+        last.focus();
+        key(last, 'Tab');
+        expect(document.activeElement).toBe(first);
+        key(first, 'Tab', true);
+        expect(document.activeElement).toBe(last);
+        el(close).click();
+        fixture.detectChanges();
+        expect(document.activeElement).toBe(opener);
+      });
+    }
+
+    it('opens the resume from the keyboard', () => {
+      spyOn(component, 'openResume');
+      el('.cand-name').click();
+      fixture.detectChanges();
+      const card = el('.resume-card');
+      expect(card.tagName).toBe('BUTTON');
+      card.click();
+      expect(component.openResume).toHaveBeenCalled();
+    });
+  });
+
+  describe('Small faults', () => {
+    const el = (css: string): HTMLElement => fixture.nativeElement.querySelector(css);
+    const listed = (rows: any[], total = rows.length) => of({
+      candidates: rows, total_candidates: total, has_more: false, needs_info_count: 0
+    } as any);
+
+    function pick(rows: any[] = [createMockCandidate()]): void {
+      mockJobScoreService.getMatchingScores.and.returnValue(listed(rows));
+      component.selectedJobId = 10;
+      component.onJobSelect();
+      fixture.detectChanges();
+    }
+
+    it('keeps the whole of a shortened name and location on hover', () => {
+      const long = 'Venkata Subrahmanya Lakshminarayanan Chandrasekharan';
+      pick([createMockCandidate({ name: long, preferred_location: 'Thiruvananthapuram, Visakhapatnam' })]);
+      expect(el('.cand-name').getAttribute('title')).toBe(long);
+      expect(el('.loc-text').getAttribute('title')).toBe('Thiruvananthapuram, Visakhapatnam');
+    });
+
+    it('shows no tick for a weak score', () => {
+      component.openDetailsModal(createMockCandidate({ score: 30 }));
+      fixture.detectChanges();
+      expect(el('.final-banner-icon .icon-tick')).toBeNull();
+      expect(el('.final-banner-icon .icon-weak')).not.toBeNull();
+      component.openDetailsModal(createMockCandidate({ score: 85 }));
+      fixture.detectChanges();
+      expect(el('.final-banner-icon .icon-tick')).not.toBeNull();
+    });
+
+    it('checks a typed email only once the search box is left', () => {
+      pick();
+      const input = el('#candidateSearchInput') as HTMLInputElement;
+      input.value = 'asha@';
+      input.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+      expect(component.searchValidationError).toBe('');
+      input.dispatchEvent(new Event('blur'));
+      expect(component.searchValidationError).toContain('valid email');
+      input.dispatchEvent(new Event('input'));
+      expect(component.searchValidationError).toBe('');
+      clearTimeout(component.searchTimeout);
+    });
+
+    it('says the count is of those matching the search', () => {
+      pick();
+      expect(el('.results-text').textContent).not.toContain('matching');
+      component.searchQuery = 'alice';
+      component.loadScores(true);
+      fixture.detectChanges();
+      expect(el('.results-text').textContent).toContain('matching “alice”');
+    });
+
+    it('returns to the job that was open', () => {
+      localStorage.setItem('user_id', '7');
+      pick();
+      fixture = TestBed.createComponent(JobMatchingScoreComponent);
+      component = fixture.componentInstance;
+      fixture.detectChanges();
+      expect(component.selectedJobId).toBe(10);
+      expect(component.selectedJobTitle).toBe('Senior Full Stack Engineer');
+      expect(component.candidatesScores.length).toBe(1);
+      localStorage.setItem('user_id', '8');
+      fixture = TestBed.createComponent(JobMatchingScoreComponent);
+      component = fixture.componentInstance;
+      fixture.detectChanges();
+      expect(component.selectedJobId).toBeNull();
+      localStorage.removeItem('user_id');
+    });
+  });
 });
