@@ -7,6 +7,7 @@ import { Subscription } from 'rxjs';
 import { CandidateDetails, JobMatchingScoreService, ScoredCandidate, TopMatchesResponse } from '../../services/job-matching-score.service';
 import { AdbRequirementService } from '../../services/adb-requirement.service';
 import { RecruiterSidebarComponent } from '../../components/recruiter-sidebar/recruiter-sidebar.component';
+import { missingFieldLabel } from '../../components/person-badges/person-badges.component';
 import { RecruiterWorkflowCandidateService } from '../../services/recruiter-workflow-candidate.service';
 
 @Component({
@@ -381,8 +382,8 @@ export class JobMatchingScoreComponent implements OnInit {
     this.listRequest = this.jobScoreService.getMatchingScores(this.selectedJobId, page, this.activeSearch).subscribe({
       next: (res) => {
         // someone added meanwhile pushes a row already shown onto this page
-        const shown = new Set(this.allCandidatesScores.map(c => c.candidate_id));
-        const rows = this.cleanRows(res.candidates || []).filter(c => !shown.has(c.candidate_id));
+        const shown = new Set(this.allCandidatesScores.map(c => this.rowKey(c)));
+        const rows = this.cleanRows(res.candidates || []).filter(c => !shown.has(this.rowKey(c)));
         this.allCandidatesScores = [...this.allCandidatesScores, ...rows];
         this.totalCandidates = res.total_candidates ?? this.totalCandidates;
         this.hasMore = !!res.has_more;
@@ -421,20 +422,20 @@ export class JobMatchingScoreComponent implements OnInit {
   }
 
   generateScore(candidate: ScoredCandidate) {
-    const id = candidate.candidate_id;
+    const id = this.rowKey(candidate);
     if (this.generatingIds.has(id)) return;
     this.generatingIds.add(id);
     delete this.generateErrors[id];
 
     const jobId = this.selectedJobId!;
-    this.jobScoreService.generateVector(id, jobId).subscribe({
+    this.jobScoreService.generateVector(candidate.candidate_id, jobId, ...this.kindOf(candidate)).subscribe({
       next: (res) => {
         this.generatingIds.delete(id);
         sessionStorage.removeItem(this.rankingKey(jobId)); // the best 100 may have changed
         const row = res.candidate;
         if (!row || jobId !== this.selectedJobId) return; // the score is for the job asked about
         this.allCandidatesScores = this.allCandidatesScores.map(
-          c => c.candidate_id === id ? this.cleanRows([row])[0] : c
+          c => this.rowKey(c) === id ? this.cleanRows([row])[0] : c
         );
         this.computeStats();
         this.applyFilters();
@@ -451,7 +452,7 @@ export class JobMatchingScoreComponent implements OnInit {
     this.moderateCount = 0;
     let totalScore = 0;
 
-    const scored = this.allCandidatesScores.filter(c => !c.score_pending);
+    const scored = this.allCandidatesScores.filter(c => !c.score_pending && c.score !== null);
     scored.forEach(c => {
       const score = c.score || 0;
       if (score >= 80) this.strongMatchCount++;
@@ -500,13 +501,28 @@ export class JobMatchingScoreComponent implements OnInit {
     this.candidatesScores = [...this.allCandidatesScores];
     if (this.sortOrder === 'latest') return;
     this.candidatesScores.sort((a, b) => {
-      if (a.score_pending || b.score_pending) {
-        return Number(!!a.score_pending) - Number(!!b.score_pending); // unscored stay last
-      }
+      const unscored = (c: any) => Number(!!c.score_pending || c.score === null);
+      if (unscored(a) || unscored(b)) return unscored(a) - unscored(b); // unscored stay last
       const scoreA = Number(a.score) || 0;
       const scoreB = Number(b.score) || 0;
       return this.sortOrder === 'desc' ? scoreB - scoreA : scoreA - scoreB;
     });
+  }
+
+  // --- Needs info ---
+
+  // One number for each row: the two kinds of people are numbered separately
+  rowKey(row: any): number {
+    return row.needs_info ? -row.candidate_id : row.candidate_id;
+  }
+
+  // The service's last argument, given only for someone in Needs info
+  private kindOf(row: any): ['intake'] | [] {
+    return row.needs_info ? ['intake'] : [];
+  }
+
+  missingText(row: any): string {
+    return (row.missing_fields || []).map(missingFieldLabel).join(', ');
   }
 
   // --- UI Helpers ---
@@ -572,7 +588,8 @@ export class JobMatchingScoreComponent implements OnInit {
     this.detailsRequest?.unsubscribe(); // never one candidate's details under another's name
     this.profileDetails = null;
     this.detailsError = '';
-    this.detailsRequest = this.jobScoreService.getCandidateDetails(this.selectedProfileDetails.candidate_id).subscribe({
+    this.detailsRequest = this.jobScoreService.getCandidateDetails(
+      this.selectedProfileDetails.candidate_id, ...this.kindOf(this.selectedProfileDetails)).subscribe({
       next: (details) => this.profileDetails = details,
       error: (err) => {
         console.error('Error loading candidate details:', err);
@@ -604,7 +621,8 @@ export class JobMatchingScoreComponent implements OnInit {
       tab.close();
       this.resumeError = 'The resume cannot be opened right now. Please try again shortly.';
     };
-    this.jobScoreService.getCandidateDetails(this.selectedProfileDetails.candidate_id).subscribe({
+    this.jobScoreService.getCandidateDetails(
+      this.selectedProfileDetails.candidate_id, ...this.kindOf(this.selectedProfileDetails)).subscribe({
       next: (details) => {
         if (details.resume) tab.location.href = details.resume;
         else failed();

@@ -42,6 +42,9 @@ export interface ScoredCandidate {
     notice_period: string;
     source: string;
     recruiter_name: string;
+    kind?: RowKind;
+    needs_info?: boolean;
+    missing_fields?: string[];
     lead_pipeline: PipelineInfo | null;
     active_applications: PipelineInfo[];
     placement_status: string | null;
@@ -49,6 +52,9 @@ export interface ScoredCandidate {
     placement_client_name?: string | null;
     placed_by_name?: string | null;
 }
+
+// A candidate and someone in Needs info are numbered separately: a row is both
+export type RowKind = 'candidate' | 'intake';
 
 export interface JobMatchingResponse {
     requirement_id: number;
@@ -110,13 +116,13 @@ export class JobMatchingScoreService {
         return this.http.get<TopMatchesResponse>(url);
     }
 
-    getCandidateDetails(candidateId: number): Observable<CandidateDetails> {
-        const url = `${this.apiUrl}api/job-matching-score/candidates/${candidateId}/`;
+    getCandidateDetails(candidateId: number, kind: RowKind = 'candidate'): Observable<CandidateDetails> {
+        const url = `${this.apiUrl}api/job-matching-score/candidates/${candidateId}/${kind === 'intake' ? '?kind=intake' : ''}`;
         return this.http.get<CandidateDetails>(url);
     }
 
-    generateVector(candidateId: number, jobId: number): Observable<{ success: boolean; candidate?: ScoredCandidate }> {
-        const url = `${this.apiUrl}api/job-matching-score/candidates/${candidateId}/vector/?requirement_id=${jobId}`;
+    generateVector(candidateId: number, jobId: number, kind: RowKind = 'candidate'): Observable<{ success: boolean; candidate?: ScoredCandidate }> {
+        const url = `${this.apiUrl}api/job-matching-score/candidates/${candidateId}/vector/?requirement_id=${jobId}${kind === 'intake' ? '&kind=intake' : ''}`;
         return this.http.post<{ success: boolean; candidate?: ScoredCandidate }>(url, {});
     }
 }

@@ -132,11 +132,6 @@
       </div>
 
       <!-- Main Card (visible when job selected and has results) -->
-      <p class="list-note" *ngIf="selectedJobId && needsInfoCount > 0 && !isLoading && !errorMessage">
-        {{ needsInfoCount }} {{ needsInfoCount === 1 ? 'person in Needs info is' : 'people in Needs info are' }} not scored.
-        Complete their profiles on the <a routerLink="/recruiter-workflow-candidate">Candidates page</a> to include them.
-      </p>
-
       <div class="view-bar" *ngIf="selectedJobId && !isLoading && !errorMessage && !needsSkills">
         <div class="view-switch" role="group" aria-label="Which candidates to show">
           <button type="button" [class.on]="view === 'top'" [attr.aria-pressed]="view === 'top'"
@@ -217,10 +212,14 @@
                       <div class="cand-id">
                         <div class="cand-av" [ngClass]="getAvatarColor(i)">{{ getInitials(candidate.name) }}</div>
                         <div>
-                          <button type="button" class="cand-name" [title]="candidate.name" (click)="openProfileModal(candidate)">{{ candidate.name }}</button>
+                          <button type="button" class="cand-name" [title]="candidate.name" (click)="openProfileModal(candidate)">{{ candidate.name || 'Name missing' }}</button>
                           <span class="score-source-tag" [ngClass]="getScoreSourceTag(candidate).cssClass">
                             {{ getScoreSourceTag(candidate).label }}
                           </span>
+                          <ng-container *ngIf="candidate.needs_info">
+                            <span class="needs-info-tag">Needs info</span>
+                            <div class="missing-fields" *ngIf="candidate.missing_fields?.length">Missing: {{ missingText(candidate) }}</div>
+                          </ng-container>
                         </div>
                       </div>
                     </td>
@@ -371,9 +370,10 @@
                             <span class="pipeline-client-tag" *ngIf="candidate.placement_client_name">at {{ candidate.placement_client_name }}</span>
                           </div>
                         </div>
-                        <span class="pipeline-available" *ngIf="!candidate.placement_status || (candidate.placement_status !== 'Hired' && candidate.placement_status !== 'Offered' && candidate.placement_status !== 'Offer')">
+                        <span class="pipeline-available" *ngIf="!candidate.needs_info && !candidate.placement_status || !candidate.needs_info && (candidate.placement_status !== 'Hired' && candidate.placement_status !== 'Offered' && candidate.placement_status !== 'Offer')">
                           Available
                         </span>
+                        <span class="rating-badge unrated" *ngIf="candidate.needs_info">—</span>
                       </ng-template>
                     </td>
 
@@ -412,15 +412,16 @@
                       <div class="score-pending" *ngIf="candidate.score_pending">
                         <span class="pending-label">Score pending</span>
                         <button type="button" class="generate-btn" (click)="generateScore(candidate)"
-                                [disabled]="generatingIds.has(candidate.candidate_id)">
-                          {{ generatingIds.has(candidate.candidate_id) ? 'Generating...' : 'Generate' }}
+                                [disabled]="generatingIds.has(rowKey(candidate))">
+                          {{ generatingIds.has(rowKey(candidate)) ? 'Generating...' : 'Generate' }}
                         </button>
-                        <span class="pending-error" role="alert" *ngIf="generateErrors[candidate.candidate_id]">
-                          {{ generateErrors[candidate.candidate_id] }}
+                        <span class="pending-error" role="alert" *ngIf="generateErrors[rowKey(candidate)]">
+                          {{ generateErrors[rowKey(candidate)] }}
                         </span>
                       </div>
-                      <div class="score-wrap" *ngIf="!candidate.score_pending" role="button" tabindex="0"
-                           [attr.aria-label]="'Score breakdown for ' + candidate.name + ': ' + (candidate.score | number:'1.0-0') + '%, ' + getScoreBandText(candidate.score)"
+                      <span class="no-score" *ngIf="!candidate.score_pending && candidate.score === null" title="No skills to score">–</span>
+                      <div class="score-wrap" *ngIf="!candidate.score_pending && candidate.score !== null" role="button" tabindex="0"
+                           [attr.aria-label]="'Score breakdown for ' + candidate.name + ': ' + (candidate.score | number:'1.0-0') + '%, ' + getScoreBandText(candidate.score) + (candidate.needs_info ? ', partial' : '')"
                            (click)="openDetailsModal(candidate)" (keydown.enter)="openDetailsModal(candidate); $event.preventDefault()"
                            (keydown.space)="openDetailsModal(candidate); $event.preventDefault()">
                         <div class="score-ring">
@@ -438,6 +439,7 @@
                         <div class="score-band" [ngClass]="getScoreBandClass(candidate.score)">
                           {{ getScoreBandText(candidate.score) }}
                         </div>
+                        <div class="score-partial" *ngIf="candidate.needs_info">Partial</div>
 
                         <!-- Hover Tooltip -->
                         <div class="score-tip">
@@ -472,11 +474,11 @@
 
                     <!-- Rating -->
                     <td data-label="Rating">
-                      <button type="button" *ngIf="candidate.latest_rating_score" class="rating-badge rated clickable-badge" [attr.aria-label]="'Rating history for ' + candidate.name + ': ' + candidate.latest_rating_score" (click)="openRatingHistoryModal(candidate)">
+                      <button type="button" *ngIf="candidate.latest_rating_score && !candidate.needs_info" class="rating-badge rated clickable-badge" [attr.aria-label]="'Rating history for ' + candidate.name + ': ' + candidate.latest_rating_score" (click)="openRatingHistoryModal(candidate)">
                         <svg viewBox="0 0 24 24" fill="currentColor"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
                         {{ candidate.latest_rating_score }}
                       </button>
-                      <div *ngIf="!candidate.latest_rating_score" class="rating-badge unrated">—</div>
+                      <div *ngIf="!candidate.latest_rating_score || candidate.needs_info" class="rating-badge unrated">—</div>
                     </td>
                   </tr>
                 </tbody>

@@ -1006,15 +1006,35 @@ describe('JobMatchingScoreComponent - Enterprise Test Matrix (60+ Scenarios)', (
       expect(component.candidatesScores[0].score).toBe(10);
     });
 
-    it('says how many people in Needs info are not scored', () => {
-      open(page([row(1)], { needs_info_count: 7 }));
-      expect(text()).toContain('7 people in Needs info are not scored.');
-      expect(text()).toContain('Complete their profiles on the Candidates page to include them.');
+    const waiting = (extra: any = {}) => createMockCandidate({
+      candidate_id: 1, kind: 'intake', needs_info: true, name: 'Ravi', score: 40,
+      missing_fields: ['last_name', 'phone'], latest_rating_score: null, ...extra
+    } as any);
+
+    it('tags someone in Needs info, names what is missing and marks the score partial', () => {
+      open(page([waiting()]));
+      expect(text()).toContain('Needs info');
+      expect(text()).toContain('Missing: Last name, Phone');
+      expect(text()).toContain('Partial');
+      expect(text()).not.toContain('not scored');
     });
 
-    it('uses the singular for one person', () => {
-      open(page([row(1)], { needs_info_count: 1 }));
-      expect(text()).toContain('1 person in Needs info is not scored.');
+    it('shows a dash, last in score order, when there is nothing to score', () => {
+      open(page([waiting({ score: null, breakdown: null, name: '' }), row(2, 50)]));
+      component.toggleScoreSort();
+      fixture.detectChanges();
+      expect(ids()).toEqual([2, 1]);
+      expect(text()).toContain('Name missing');
+      expect(fixture.nativeElement.querySelectorAll('.score-wrap').length).toBe(1);
+      expect(fixture.nativeElement.querySelector('.no-score').textContent.trim()).toBe('–');
+      expect(component.avgScore).toBe(50);
+    });
+
+    it('keeps a candidate and a Needs info person with the same number apart', () => {
+      open(page([row(1), waiting()]));
+      expect(fixture.nativeElement.querySelectorAll('.table-wrapper tbody tr').length).toBe(2);
+      component.openProfileModal(component.visibleCandidates[1]);
+      expect(mockJobScoreService.getCandidateDetails).toHaveBeenCalledWith(1, 'intake');
     });
   });
 
