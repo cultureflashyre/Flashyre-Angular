@@ -69,6 +69,18 @@ export interface JobMatchingResponse {
     candidates: ScoredCandidate[];
 }
 
+export interface TopMatchesResponse {
+    requirement_id: number;
+    requirement_title: string;
+    client_name: string;
+    needs_skills?: boolean;
+    available: boolean; // false: too many candidates to rank
+    total_candidates: number;
+    needs_info_count: number;
+    pending_count: number; // no vector yet, so not ranked
+    candidates: ScoredCandidate[];
+}
+
 @Injectable({
     providedIn: 'root'
 })
@@ -83,6 +95,11 @@ export class JobMatchingScoreService {
             url += `&search=${encodeURIComponent(search)}`;
         }
         return this.http.get<JobMatchingResponse>(url);
+    }
+
+    getTopMatches(jobId: number): Observable<TopMatchesResponse> {
+        const url = `${this.apiUrl}api/job-matching-score/top/?requirement_id=${jobId}`;
+        return this.http.get<TopMatchesResponse>(url);
     }
 
     generateVector(candidateId: number, jobId: number): Observable<{ success: boolean; candidate?: ScoredCandidate }> {

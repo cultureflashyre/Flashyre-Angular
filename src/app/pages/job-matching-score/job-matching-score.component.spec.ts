@@ -53,7 +53,7 @@ describe('JobMatchingScoreComponent - Enterprise Test Matrix (60+ Scenarios)', (
   }
 
   beforeEach(async () => {
-    mockJobScoreService = jasmine.createSpyObj('JobMatchingScoreService', ['getMatchingScores', 'generateVector']);
+    mockJobScoreService = jasmine.createSpyObj('JobMatchingScoreService', ['getMatchingScores', 'generateVector', 'getTopMatches']);
     mockAdbRequirementService = jasmine.createSpyObj('AdbRequirementService', ['getActiveRequirementsList']);
     mockCandidateService = jasmine.createSpyObj('RecruiterWorkflowCandidateService', ['getCandidateRatings']);
 
@@ -79,6 +79,8 @@ describe('JobMatchingScoreComponent - Enterprise Test Matrix (60+ Scenarios)', (
         createMockCandidate({ candidate_id: 102, name: 'Bob Jones', score: 65, email: 'bob.jones@example.com' })
       ]
     }));
+    // too many candidates to rank: the specs below see the latest-first list, unless they say otherwise
+    mockJobScoreService.getTopMatches.and.returnValue(of({ available: false, total_candidates: 2 } as any));
     mockCandidateService.getCandidateRatings.and.returnValue(of([
       { id: 1, rated_by_name: 'HR Lead', overall_score: 4.5, created_at: '2026-09-01T10:00:00Z', notes: 'Great candidate', candidate: 101, rating_category: 'General', scores: [], job_title: 'Developer' }
     ] as any));
@@ -1006,6 +1008,160 @@ describe('JobMatchingScoreComponent - Enterprise Test Matrix (60+ Scenarios)', (
     it('uses the singular for one person', () => {
       open(page([row(1)], { needs_info_count: 1 }));
       expect(text()).toContain('1 person in Needs info is not scored.');
+    });
+  });
+
+  describe('Best 100', () => {
+    const row = (id: number, score = 60) => createMockCandidate({ candidate_id: id, score });
+    const rows = (n: number) => Array.from({ length: n }, (_, i) => row(i + 1, 97 - i % 90));
+    const best = (candidates: any[], extra: any = {}) => of({
+      available: true, candidates, total_candidates: 5000, needs_info_count: 0, pending_count: 0, ...extra
+    } as any);
+    const listed = (candidates: any[]) => of({
+      candidates, total_candidates: candidates.length, has_more: false, needs_info_count: 0
+    } as any);
+    const text = () => fixture.nativeElement.textContent;
+    const button = (label: string): HTMLButtonElement =>
+      Array.from<HTMLButtonElement>(fixture.nativeElement.querySelectorAll('button'))
+        .find(b => b.textContent!.trim().startsWith(label))!;
+    const tableRows = () => fixture.nativeElement.querySelectorAll('.table-wrapper tbody tr').length;
+
+    function pick(jobId = 10): void {
+      component.selectedJobId = jobId;
+      component.onJobSelect();
+      fixture.detectChanges();
+    }
+
+    function press(label: string): void {
+      button(label).click();
+      fixture.detectChanges();
+    }
+
+    it('is what a job opens on, thirty rows at a time', () => {
+      mockJobScoreService.getTopMatches.and.returnValue(best(rows(100)));
+      pick();
+      expect(mockJobScoreService.getTopMatches).toHaveBeenCalledOnceWith(10);
+      expect(mockJobScoreService.getMatchingScores).not.toHaveBeenCalled();
+      expect(text()).toContain('Showing the best 100 matches from 5000 candidates.');
+      expect(component.totalCandidates).toBe(5000);
+      expect(tableRows()).toBe(30);
+      press('Load next 30');
+      expect(tableRows()).toBe(60);
+      expect(mockJobScoreService.getMatchingScores).not.toHaveBeenCalled();
+    });
+
+    it('sorts high to low or low to high over all hundred', () => {
+      mockJobScoreService.getTopMatches.and.returnValue(best([row(1, 90), row(2, 80), row(3, 70)]));
+      pick();
+      component.toggleScoreSort();
+      expect(component.candidatesScores.map(c => c.candidate_id)).toEqual([3, 2, 1]);
+      component.toggleScoreSort();
+      expect(component.candidatesScores.map(c => c.candidate_id)).toEqual([1, 2, 3]);
+    });
+
+    it('switches to all candidates and back without ranking again', () => {
+      mockJobScoreService.getTopMatches.and.returnValue(best([row(1)]));
+      mockJobScoreService.getMatchingScores.and.returnValue(listed([row(2)]));
+      pick();
+      press('All candidates');
+      expect(component.sortOrder).toBe('latest');
+      expect(component.candidatesScores.map(c => c.candidate_id)).toEqual([2]);
+      press('Best 100');
+      expect(component.candidatesScores.map(c => c.candidate_id)).toEqual([1]);
+      expect(mockJobScoreService.getTopMatches).toHaveBeenCalledTimes(1);
+      press('Refresh ranking');
+      expect(mockJobScoreService.getTopMatches).toHaveBeenCalledTimes(2);
+    });
+
+    it('shows the latest candidates, and says why, above the limit', () => {
+      mockJobScoreService.getTopMatches.and.returnValue(of({ available: false, total_candidates: 20000 } as any));
+      mockJobScoreService.getMatchingScores.and.returnValue(listed([row(2)]));
+      pick();
+      expect(component.view).toBe('all');
+      expect(text()).toContain('Best-match ranking is available up to 10,000 candidates. Showing the latest candidates first.');
+      expect(button('Best 100').disabled).toBeTrue();
+    });
+
+    it('says how many have no score and are not ranked, even when none is', () => {
+      mockJobScoreService.getTopMatches.and.returnValue(best([], { pending_count: 12 }));
+      pick();
+      expect(text()).toContain('12 candidates have no score yet and are not ranked.');
+      expect(button('All candidates')).toBeDefined();
+    });
+
+    it('searches all candidates, and returns to the best 100 when the search is cleared', fakeAsync(() => {
+      mockJobScoreService.getTopMatches.and.returnValue(best([row(1)]));
+      mockJobScoreService.getMatchingScores.and.returnValue(listed([row(2)]));
+      pick();
+      component.searchQuery = 'asha';
+      component.onSearchChange();
+      tick(300);
+      expect(component.view).toBe('all');
+      expect(mockJobScoreService.getMatchingScores).toHaveBeenCalledOnceWith(10, 1, 'asha');
+      component.searchQuery = '';
+      component.onSearchChange();
+      tick(300);
+      expect(component.view).toBe('top');
+      expect(component.candidatesScores.map(c => c.candidate_id)).toEqual([1]);
+    }));
+
+    it('empties the search box when going back to the best 100', fakeAsync(() => {
+      mockJobScoreService.getTopMatches.and.returnValue(best([row(1)]));
+      mockJobScoreService.getMatchingScores.and.returnValue(listed([row(2)]));
+      pick();
+      component.searchQuery = 'asha';
+      component.onSearchChange();
+      press('Best 100');
+      tick(300);
+      expect(component.searchQuery).toBe('');
+      expect(component.view).toBe('top');
+      expect(mockJobScoreService.getMatchingScores).not.toHaveBeenCalled();
+    }));
+
+    it('waits and tries again while the server is busy', fakeAsync(() => {
+      mockJobScoreService.getTopMatches.and.returnValues(
+        throwError(() => ({ status: 429 })), best([row(1)])
+      );
+      pick();
+      expect(text()).toContain('The server is busy. Trying again.');
+      tick(3000);
+      fixture.detectChanges();
+      expect(tableRows()).toBe(1);
+      expect(text()).not.toContain('The server is busy');
+    }));
+
+    it('gives up after five tries and offers Retry', fakeAsync(() => {
+      mockJobScoreService.getTopMatches.and.returnValue(throwError(() => ({ status: 429 })));
+      pick();
+      tick(15000);
+      fixture.detectChanges();
+      expect(mockJobScoreService.getTopMatches).toHaveBeenCalledTimes(5);
+      expect(text()).toContain('The server is busy. Please try again in a minute.');
+      mockJobScoreService.getTopMatches.and.returnValue(best([row(1)]));
+      component.retryLoadScores();
+      expect(component.candidatesScores.length).toBe(1);
+    }));
+
+    it('stops retrying when another job is picked', fakeAsync(() => {
+      mockJobScoreService.getTopMatches.and.returnValue(throwError(() => ({ status: 429 })));
+      pick();
+      mockJobScoreService.getTopMatches.and.returnValue(best([row(5)]));
+      pick(20);
+      mockJobScoreService.getTopMatches.calls.reset();
+      tick(20000);
+      expect(mockJobScoreService.getTopMatches).not.toHaveBeenCalled();
+    }));
+
+    it('ranks again after a score is generated', () => {
+      const pending = createMockCandidate({ candidate_id: 7, score: null, score_pending: true });
+      mockJobScoreService.getTopMatches.and.returnValue(best([row(1)]));
+      mockJobScoreService.getMatchingScores.and.returnValue(listed([pending]));
+      mockJobScoreService.generateVector.and.returnValue(of({ success: true, candidate: row(7, 90) }));
+      pick();
+      press('All candidates');
+      component.generateScore(pending);
+      press('Best 100');
+      expect(mockJobScoreService.getTopMatches).toHaveBeenCalledTimes(2);
     });
   });
 });

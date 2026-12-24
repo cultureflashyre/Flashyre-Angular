@@ -5,7 +5,8 @@
     <!-- LOADING OVERLAY -->
     <div *ngIf="isLoading" class="page-loading-overlay">
       <div class="round-loader"></div>
-      <p>Calculating AI semantic matching scores...</p>
+      <p *ngIf="!isServerBusy">{{ view === 'top' ? 'Ranking all candidates...' : 'Calculating AI semantic matching scores...' }}</p>
+      <p *ngIf="isServerBusy" role="status">The server is busy. Trying again.</p>
     </div>
 
     <!-- TOPBAR -->
@@ -132,12 +133,33 @@
         Complete their profiles on the <a routerLink="/recruiter-workflow-candidate">Candidates page</a> to include them.
       </p>
 
+      <div class="view-bar" *ngIf="selectedJobId && !isLoading && !errorMessage && !needsSkills">
+        <div class="view-switch" role="group" aria-label="Which candidates to show">
+          <button type="button" [class.on]="view === 'top'" [attr.aria-pressed]="view === 'top'"
+                  [disabled]="!topAvailable" (click)="loadTop()">Best 100</button>
+          <button type="button" [class.on]="view === 'all'" [attr.aria-pressed]="view === 'all'"
+                  (click)="showAll()">All candidates</button>
+        </div>
+        <button type="button" class="refresh-btn" *ngIf="view === 'top'" (click)="loadTop(true)">Refresh ranking</button>
+      </div>
+      <ng-container *ngIf="selectedJobId && !isLoading && !errorMessage && !needsSkills">
+        <p class="list-note" *ngIf="view === 'top' && candidatesScores.length > 0">
+          Showing the best {{ candidatesScores.length }} matches from {{ totalCandidates }} candidates.
+        </p>
+        <p class="list-note" *ngIf="view === 'top' && pendingCount > 0">
+          {{ pendingCount }} {{ pendingCount === 1 ? 'candidate has no score yet and is' : 'candidates have no score yet and are' }} not ranked. Find them under All candidates.
+        </p>
+        <p class="list-note" *ngIf="!topAvailable">
+          Best-match ranking is available up to 10,000 candidates. Showing the latest candidates first.
+        </p>
+      </ng-container>
+
       <div class="card" *ngIf="selectedJobId && !isLoading && !errorMessage">
         <ng-container *ngIf="allCandidatesScores.length > 0 || activeSearch">
           <div class="card-head">
             <div class="card-title-area">
               <h3 class="card-title">Ranked Candidates</h3>
-              <p class="card-subtitle">Latest added first, each with its AI match score</p>
+              <p class="card-subtitle">{{ view === 'top' ? 'Best matches first' : 'Latest added first, each with its AI match score' }}</p>
             </div>
             <div class="toolbar">
               <div class="search">
@@ -157,8 +179,8 @@
           </div>
 
           <div class="results-bar">
-            <div class="results-text">Showing <strong>{{ candidatesScores.length }}</strong> of <strong>{{ totalCandidates }}</strong> candidates</div>
-            <div class="list-note" *ngIf="hasMore">Sorting and counts cover the candidates loaded so far.</div>
+            <div class="results-text">Showing <strong>{{ visibleCandidates.length }}</strong> of <strong>{{ view === 'top' ? candidatesScores.length : totalCandidates }}</strong> candidates</div>
+            <div class="list-note" *ngIf="view === 'all' && hasMore">Sorting and counts cover the candidates loaded so far.</div>
           </div>
 
           <ng-container *ngIf="candidatesScores.length > 0; else noMatches">
@@ -181,7 +203,7 @@
                   </tr>
                 </thead>
                 <tbody>
-                  <tr *ngFor="let candidate of candidatesScores; let i = index">
+                  <tr *ngFor="let candidate of visibleCandidates; let i = index">
                     <!-- Candidate -->
                     <td data-label="Candidate">
                       <div class="cand-id">
@@ -452,7 +474,7 @@
               </table>
             </div>
 
-            <div class="load-more" *ngIf="hasMore">
+            <div class="load-more" *ngIf="canShowMore">
               <span class="pending-error" role="alert" *ngIf="loadMoreError">{{ loadMoreError }}</span>
               <button type="button" class="btn load-more-btn" (click)="loadMore()" [disabled]="isLoadingMore">
                 {{ isLoadingMore ? 'Loading...' : 'Load next ' + pageSize }}

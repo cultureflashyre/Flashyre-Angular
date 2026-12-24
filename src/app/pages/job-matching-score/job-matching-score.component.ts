@@ -3,7 +3,7 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterModule } from '@angular/router';
 import { Subscription } from 'rxjs';
-import { JobMatchingScoreService, ScoredCandidate } from '../../services/job-matching-score.service';
+import { JobMatchingScoreService, ScoredCandidate, TopMatchesResponse } from '../../services/job-matching-score.service';
 import { AdbRequirementService } from '../../services/adb-requirement.service';
 import { RecruiterSidebarComponent } from '../../components/recruiter-sidebar/recruiter-sidebar.component';
 import { RecruiterWorkflowCandidateService } from '../../services/recruiter-workflow-candidate.service';
@@ -31,6 +31,18 @@ export class JobMatchingScoreComponent implements OnInit {
   loadMoreError = '';
   private loadedPages = 0;
   private listRequest?: Subscription;
+  private topRequest?: Subscription;
+
+  // Best 100
+  view: 'top' | 'all' = 'all';
+  topAvailable = true;
+  pendingCount = 0;
+  shownCount = 30; // rows of the best 100 on screen
+  isServerBusy = false;
+  private ranked = new Map<number, TopMatchesResponse>(); // kept while the page is open
+  private searchedFromTop = false;
+  private busyTimer?: ReturnType<typeof setTimeout>;
+  private readonly busyTries = 5;
   needsSkills = false; // The job lists no skill, so nothing is scored
   generatingIds = new Set<number>(); // Rows whose score is being made
   generateErrors: Record<number, string> = {};
@@ -163,19 +175,16 @@ export class JobMatchingScoreComponent implements OnInit {
     clearTimeout(this.searchTimeout);
     this.searchQuery = '';
     this.activeSearch = '';
-    this.loadScores();
+    this.searchedFromTop = false;
+    this.loadTop();
   }
 
   // Page 1 for the chosen job. A search refreshes the list in place, so the box keeps its focus.
   loadScores(searching = false) {
     if (!this.selectedJobId) return;
-    this.listRequest?.unsubscribe(); // a late answer must not overwrite this one
-    this.isLoading = !searching;
-    this.isLoadingMore = false;
-    this.errorMessage = '';
-    this.loadMoreError = '';
-    this.generateErrors = {};
-    this.generatingIds.clear();
+    this.startLoad(!searching);
+    if (this.view === 'top') this.sortOrder = 'latest';
+    this.view = 'all';
     const search = this.searchQuery.trim();
 
     this.listRequest = this.jobScoreService.getMatchingScores(this.selectedJobId, 1, search).subscribe({
@@ -195,17 +204,109 @@ export class JobMatchingScoreComponent implements OnInit {
       error: (err) => {
         console.error('Error loading scores:', err);
         this.errorMessage = err?.error?.detail || err?.error?.error || 'Unable to compute matching scores. Please try again.';
-        this.allCandidatesScores = [];
-        this.candidatesScores = [];
-        this.totalCandidates = 0;
-        this.hasMore = false;
-        this.needsInfoCount = 0;
-        this.isLoading = false;
+        this.clearList();
       }
     });
   }
 
+  private startLoad(showLoading: boolean) {
+    this.listRequest?.unsubscribe(); // a late answer must not overwrite this one
+    this.topRequest?.unsubscribe();
+    clearTimeout(this.busyTimer);
+    this.isServerBusy = false;
+    this.isLoading = showLoading;
+    this.isLoadingMore = false;
+    this.errorMessage = '';
+    this.loadMoreError = '';
+    this.generateErrors = {};
+    this.generatingIds.clear();
+  }
+
+  private clearList() {
+    this.allCandidatesScores = [];
+    this.candidatesScores = [];
+    this.totalCandidates = 0;
+    this.hasMore = false;
+    this.needsInfoCount = 0;
+    this.pendingCount = 0;
+    this.isLoading = false;
+  }
+
+  // The best matches among all candidates. "fresh" ranks again instead of showing the last ranking.
+  loadTop(fresh = false, tries = 1) {
+    const jobId = this.selectedJobId;
+    if (!jobId) return;
+    this.startLoad(true);
+    this.view = 'top';
+    this.topAvailable = true;
+    this.sortOrder = 'desc';
+    this.searchedFromTop = false;
+    this.activeSearch = '';
+    clearTimeout(this.searchTimeout);
+    this.searchQuery = '';
+
+    const kept = this.ranked.get(jobId);
+    if (kept && !fresh) {
+      this.showRanking(kept);
+      return;
+    }
+    this.topRequest = this.jobScoreService.getTopMatches(jobId).subscribe({
+      next: (res) => {
+        if (!res.available) {
+          this.topAvailable = false;
+          this.loadScores();
+          return;
+        }
+        this.ranked.set(jobId, res);
+        this.showRanking(res);
+      },
+      error: (err) => {
+        if (err?.status === 429 && tries < this.busyTries) {
+          this.isServerBusy = true;
+          this.busyTimer = setTimeout(() => this.loadTop(true, tries + 1), 3000);
+          return;
+        }
+        console.error('Error ranking candidates:', err);
+        this.errorMessage = err?.status === 429
+          ? 'The server is busy. Please try again in a minute.'
+          : err?.error?.detail || err?.error?.error || 'Unable to compute matching scores. Please try again.';
+        this.clearList();
+      }
+    });
+  }
+
+  private showRanking(res: TopMatchesResponse) {
+    this.allCandidatesScores = this.cleanRows([...(res.candidates || [])]);
+    this.totalCandidates = res.total_candidates;
+    this.needsInfoCount = res.needs_info_count || 0;
+    this.pendingCount = res.pending_count || 0;
+    this.needsSkills = !!res.needs_skills;
+    this.hasMore = false;
+    this.shownCount = this.pageSize;
+    this.computeStats();
+    this.applyFilters();
+    this.isLoading = false;
+  }
+
+  showAll() {
+    this.searchQuery = '';
+    this.searchedFromTop = false;
+    this.loadScores();
+  }
+
+  get visibleCandidates(): any[] {
+    return this.view === 'top' ? this.candidatesScores.slice(0, this.shownCount) : this.candidatesScores;
+  }
+
+  get canShowMore(): boolean {
+    return this.view === 'top' ? this.shownCount < this.candidatesScores.length : this.hasMore;
+  }
+
   loadMore() {
+    if (this.view === 'top') {
+      this.shownCount += this.pageSize;
+      return;
+    }
     if (!this.selectedJobId || !this.hasMore || this.isLoadingMore) return;
     this.isLoadingMore = true;
     this.loadMoreError = '';
@@ -249,7 +350,8 @@ export class JobMatchingScoreComponent implements OnInit {
   }
 
   retryLoadScores() {
-    this.loadScores();
+    if (this.view === 'top') this.loadTop(true);
+    else this.loadScores();
   }
 
   generateScore(candidate: ScoredCandidate) {
@@ -262,6 +364,7 @@ export class JobMatchingScoreComponent implements OnInit {
     this.jobScoreService.generateVector(id, jobId).subscribe({
       next: (res) => {
         this.generatingIds.delete(id);
+        this.ranked.delete(jobId); // the best 100 may have changed
         const row = res.candidate;
         if (!row || jobId !== this.selectedJobId) return; // the score is for the job asked about
         this.allCandidatesScores = this.allCandidatesScores.map(
@@ -306,12 +409,20 @@ export class JobMatchingScoreComponent implements OnInit {
       clearTimeout(this.searchTimeout);
     }
     this.searchTimeout = setTimeout(() => {
-      if (this.searchQuery.trim() !== this.activeSearch) this.loadScores(true);
+      const search = this.searchQuery.trim();
+      if (search === this.activeSearch) return;
+      if (!search && this.searchedFromTop) {
+        this.loadTop();
+        return;
+      }
+      if (this.view === 'top') this.searchedFromTop = true; // a search looks through everyone
+      this.loadScores(true);
     }, 300);
   }
 
   toggleScoreSort(): void {
-    const next = { latest: 'desc', desc: 'asc', asc: 'latest' } as const;
+    // the best 100 have no "latest" order
+    const next = { latest: 'desc', desc: 'asc', asc: this.view === 'top' ? 'desc' : 'latest' } as const;
     this.sortOrder = next[this.sortOrder];
     this.applyFilters();
   }

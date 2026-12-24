@@ -434,6 +434,18 @@
   }
   .list-note { font-size: 13px; color: #64748b; margin: 0 0 12px; }
   .load-more { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 16px; }
+  .view-bar { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+  .view-switch { display: inline-flex; border: 1px solid #cbd5e1; border-radius: 8px; overflow: hidden; }
+  .view-switch button {
+    padding: 6px 14px; font-size: 13px; font-weight: 600; cursor: pointer;
+    color: #334155; background: #fff; border: 0;
+  }
+  .view-switch button.on { color: #fff; background: #2563eb; }
+  .view-switch button:disabled { opacity: 0.5; cursor: default; }
+  .refresh-btn {
+    padding: 6px 12px; font-size: 13px; cursor: pointer;
+    color: #334155; background: #fff; border: 1px solid #cbd5e1; border-radius: 8px;
+  }
   .score-pending {
     display: inline-flex; flex-direction: column; align-items: center; gap: 4px;
   }
