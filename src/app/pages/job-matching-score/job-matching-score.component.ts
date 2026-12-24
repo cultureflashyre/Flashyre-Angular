@@ -3,7 +3,7 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterModule } from '@angular/router';
 import { Subscription } from 'rxjs';
-import { JobMatchingScoreService, ScoredCandidate, TopMatchesResponse } from '../../services/job-matching-score.service';
+import { CandidateDetails, JobMatchingScoreService, ScoredCandidate, TopMatchesResponse } from '../../services/job-matching-score.service';
 import { AdbRequirementService } from '../../services/adb-requirement.service';
 import { RecruiterSidebarComponent } from '../../components/recruiter-sidebar/recruiter-sidebar.component';
 import { RecruiterWorkflowCandidateService } from '../../services/recruiter-workflow-candidate.service';
@@ -39,7 +39,7 @@ export class JobMatchingScoreComponent implements OnInit {
   pendingCount = 0;
   shownCount = 30; // rows of the best 100 on screen
   isServerBusy = false;
-  private ranked = new Map<number, TopMatchesResponse>(); // kept while the page is open
+  private readonly rankingKeptMs = 30 * 60 * 1000;
   private searchedFromTop = false;
   private busyTimer?: ReturnType<typeof setTimeout>;
   private readonly busyTries = 5;
@@ -75,6 +75,10 @@ export class JobMatchingScoreComponent implements OnInit {
   // Profile Details Modal
   showProfileModal = false;
   selectedProfileDetails: any = null;
+  profileDetails: CandidateDetails | null = null; // contact, pay and resume of the open profile
+  detailsError = '';
+  resumeError = '';
+  private detailsRequest?: Subscription;
 
   // Rating History Modal
   showRatingHistoryModal = false;
@@ -245,7 +249,7 @@ export class JobMatchingScoreComponent implements OnInit {
     clearTimeout(this.searchTimeout);
     this.searchQuery = '';
 
-    const kept = this.ranked.get(jobId);
+    const kept = this.keptRanking(jobId);
     if (kept && !fresh) {
       this.showRanking(kept);
       return;
@@ -257,7 +261,7 @@ export class JobMatchingScoreComponent implements OnInit {
           this.loadScores();
           return;
         }
-        this.ranked.set(jobId, res);
+        this.keepRanking(jobId, res);
         this.showRanking(res);
       },
       error: (err) => {
@@ -273,6 +277,31 @@ export class JobMatchingScoreComponent implements OnInit {
         this.clearList();
       }
     });
+  }
+
+  // The last ranking of a job stays in this tab, so a reload does not rank again. It holds no
+  // contact or pay details, belongs to one user and is dropped at sign-out with the session store.
+  private rankingKey(jobId: number): string {
+    return `jobMatching.best.${jobId}`;
+  }
+
+  private keptRanking(jobId: number): TopMatchesResponse | null {
+    try {
+      const kept = JSON.parse(sessionStorage.getItem(this.rankingKey(jobId)) || 'null');
+      const mine = kept && kept.user === localStorage.getItem('user_id');
+      return mine && Date.now() - kept.at < this.rankingKeptMs ? kept.res : null;
+    } catch {
+      return null;
+    }
+  }
+
+  private keepRanking(jobId: number, res: TopMatchesResponse) {
+    const kept = { user: localStorage.getItem('user_id'), at: Date.now(), res };
+    try {
+      sessionStorage.setItem(this.rankingKey(jobId), JSON.stringify(kept));
+    } catch {
+      // storage full or blocked: the next visit ranks again
+    }
   }
 
   private showRanking(res: TopMatchesResponse) {
@@ -364,7 +393,7 @@ export class JobMatchingScoreComponent implements OnInit {
     this.jobScoreService.generateVector(id, jobId).subscribe({
       next: (res) => {
         this.generatingIds.delete(id);
-        this.ranked.delete(jobId); // the best 100 may have changed
+        sessionStorage.removeItem(this.rankingKey(jobId)); // the best 100 may have changed
         const row = res.candidate;
         if (!row || jobId !== this.selectedJobId) return; // the score is for the job asked about
         this.allCandidatesScores = this.allCandidatesScores.map(
@@ -499,19 +528,54 @@ export class JobMatchingScoreComponent implements OnInit {
   openProfileModal(candidate: any) {
     this.selectedProfileDetails = candidate;
     this.showProfileModal = true;
+    this.resumeError = '';
     document.body.style.overflow = 'hidden';
+    this.loadDetails();
+  }
+
+  loadDetails() {
+    this.detailsRequest?.unsubscribe(); // never one candidate's details under another's name
+    this.profileDetails = null;
+    this.detailsError = '';
+    this.detailsRequest = this.jobScoreService.getCandidateDetails(this.selectedProfileDetails.candidate_id).subscribe({
+      next: (details) => this.profileDetails = details,
+      error: (err) => {
+        console.error('Error loading candidate details:', err);
+        this.detailsError = 'Could not load the contact and pay details.';
+      }
+    });
   }
 
   closeProfileModal() {
+    this.detailsRequest?.unsubscribe();
     this.showProfileModal = false;
     this.selectedProfileDetails = null;
+    this.profileDetails = null;
     document.body.style.overflow = '';
   }
 
-  openResume(url: string | null) {
-    if (url) {
-      window.open(url, '_blank');
+  // The link expires within minutes, so a new one is fetched for every opening. The tab is opened
+  // at the click, or the browser would block it, and is cut off from this page.
+  openResume() {
+    if (!this.selectedProfileDetails) return;
+    this.resumeError = '';
+    const tab = window.open('', '_blank');
+    if (!tab) {
+      this.resumeError = 'Allow pop-ups for this site to open the resume.';
+      return;
     }
+    tab.opener = null;
+    const failed = () => {
+      tab.close();
+      this.resumeError = 'The resume cannot be opened right now. Please try again shortly.';
+    };
+    this.jobScoreService.getCandidateDetails(this.selectedProfileDetails.candidate_id).subscribe({
+      next: (details) => {
+        if (details.resume) tab.location.href = details.resume;
+        else failed();
+      },
+      error: failed
+    });
   }
 
   formatLocationList(locationsStr: string | any[] | null | undefined): string {

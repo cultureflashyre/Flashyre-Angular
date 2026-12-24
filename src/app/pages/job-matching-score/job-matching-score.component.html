@@ -213,8 +213,6 @@
                           <span class="score-source-tag" [ngClass]="getScoreSourceTag(candidate).cssClass">
                             {{ getScoreSourceTag(candidate).label }}
                           </span>
-                          <div class="cand-sub">{{ candidate.email || '—' }}</div>
-                          <div class="cand-sub" *ngIf="candidate.phone_number">{{ candidate.phone_number }}</div>
                         </div>
                       </div>
                     </td>
@@ -665,16 +663,20 @@
         </div>
       </div>
       <div class="elegant-body">
+        <p class="list-note" role="status" *ngIf="!profileDetails && !detailsError">Loading contact and pay details...</p>
+        <p class="pending-error" role="alert" *ngIf="detailsError">
+          {{ detailsError }} <button type="button" class="refresh-btn details-retry" (click)="loadDetails()">Retry</button>
+        </p>
         <div class="info-section">
           <h4 class="section-title">Contact Information</h4>
           <div class="info-grid-3">
             <div class="info-item">
               <span class="info-label">Phone</span>
-              <span class="info-value">{{ selectedProfileDetails.phone_number || 'N/A' }}</span>
+              <span class="info-value">{{ profileDetails?.phone_number || (profileDetails ? 'N/A' : '—') }}</span>
             </div>
             <div class="info-item">
               <span class="info-label">Email</span>
-              <span class="info-value">{{ selectedProfileDetails.email || 'N/A' }}</span>
+              <span class="info-value">{{ profileDetails?.email || (profileDetails ? 'N/A' : '—') }}</span>
             </div>
             <div class="info-item">
               <span class="info-label">Location</span>
@@ -701,15 +703,15 @@
           <div class="info-grid-3" style="margin-top: 20px;">
             <div class="info-item">
               <span class="info-label">Current CTC</span>
-              <span class="info-value">{{ selectedProfileDetails.current_ctc || 'N/A' }}</span>
+              <span class="info-value">{{ profileDetails?.current_ctc || (profileDetails ? 'N/A' : '—') }}</span>
             </div>
             <div class="info-item">
               <span class="info-label">Expected CTC</span>
               <span class="info-value">
-                <ng-container *ngIf="selectedProfileDetails.expected_ctc_min != null && selectedProfileDetails.expected_ctc_max != null; else noExpectedCtc">
-                  {{ selectedProfileDetails.expected_ctc_min === selectedProfileDetails.expected_ctc_max ? selectedProfileDetails.expected_ctc_min : selectedProfileDetails.expected_ctc_min + " - " + selectedProfileDetails.expected_ctc_max }} LPA
+                <ng-container *ngIf="profileDetails && profileDetails.expected_ctc_min != null && profileDetails.expected_ctc_max != null; else noExpectedCtc">
+                  {{ profileDetails.expected_ctc_min === profileDetails.expected_ctc_max ? profileDetails.expected_ctc_min : profileDetails.expected_ctc_min + " - " + profileDetails.expected_ctc_max }} LPA
                 </ng-container>
-                <ng-template #noExpectedCtc>N/A</ng-template>
+                <ng-template #noExpectedCtc>{{ profileDetails ? 'N/A' : '—' }}</ng-template>
               </span>
             </div>
             <div class="info-item">
@@ -729,7 +731,8 @@
           <div class="info-grid-2">
             <div class="info-item">
               <span class="info-label" style="margin-bottom: 8px;">Resume</span>
-              <div *ngIf="selectedProfileDetails.resume; else noResume" class="resume-card" (click)="openResume(selectedProfileDetails.resume)">
+              <ng-container *ngIf="profileDetails">
+              <div *ngIf="profileDetails.has_resume; else noResume" class="resume-card" (click)="openResume()">
                 <div class="resume-info">
                   <svg class="file-icon" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"></path>
@@ -744,6 +747,9 @@
                   <span class="resume-text" style="font-weight: 400; color: #999;">No Resume Attached</span>
                 </div>
               </ng-template>
+              </ng-container>
+              <span class="info-value" *ngIf="!profileDetails">—</span>
+              <span class="pending-error" role="alert" *ngIf="resumeError">{{ resumeError }}</span>
             </div>
             <div class="info-item">
               <span class="info-label">Recruiter &amp; Source</span>

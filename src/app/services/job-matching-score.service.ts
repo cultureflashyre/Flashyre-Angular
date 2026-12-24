@@ -25,8 +25,6 @@ export interface ScoredCandidate {
     first_name: string;
     last_name: string;
     name: string;
-    email: string;
-    phone_number: string;
     skills: string;
     work_experience: string;
     total_experience: number;
@@ -42,10 +40,6 @@ export interface ScoredCandidate {
     missing_skills: string[];
     latest_rating_score: number | null;
     notice_period: string;
-    current_ctc: string;
-    expected_ctc_min: number | null;
-    expected_ctc_max: number | null;
-    resume: string | null;
     source: string;
     recruiter_name: string;
     lead_pipeline: PipelineInfo | null;
@@ -81,6 +75,18 @@ export interface TopMatchesResponse {
     candidates: ScoredCandidate[];
 }
 
+// What the lists leave out, read for one candidate at a time
+export interface CandidateDetails {
+    candidate_id: number;
+    email: string;
+    phone_number: string;
+    current_ctc: string;
+    expected_ctc_min: number | null;
+    expected_ctc_max: number | null;
+    has_resume: boolean;
+    resume: string | null; // a link that expires: fetch again before opening
+}
+
 @Injectable({
     providedIn: 'root'
 })
@@ -100,6 +106,11 @@ export class JobMatchingScoreService {
     getTopMatches(jobId: number): Observable<TopMatchesResponse> {
         const url = `${this.apiUrl}api/job-matching-score/top/?requirement_id=${jobId}`;
         return this.http.get<TopMatchesResponse>(url);
+    }
+
+    getCandidateDetails(candidateId: number): Observable<CandidateDetails> {
+        const url = `${this.apiUrl}api/job-matching-score/candidates/${candidateId}/`;
+        return this.http.get<CandidateDetails>(url);
     }
 
     generateVector(candidateId: number, jobId: number): Observable<{ success: boolean; candidate?: ScoredCandidate }> {

@@ -52,8 +52,16 @@ describe('JobMatchingScoreComponent - Enterprise Test Matrix (60+ Scenarios)', (
     };
   }
 
+  function candidateDetails(overrides: Partial<any> = {}): any {
+    return {
+      candidate_id: 101, email: 'alice.smith@example.com', phone_number: '+91 9876543210',
+      current_ctc: '12.00', expected_ctc_min: 15, expected_ctc_max: 18,
+      has_resume: true, resume: 'https://files.test/alice.pdf', ...overrides
+    };
+  }
+
   beforeEach(async () => {
-    mockJobScoreService = jasmine.createSpyObj('JobMatchingScoreService', ['getMatchingScores', 'generateVector', 'getTopMatches']);
+    mockJobScoreService = jasmine.createSpyObj('JobMatchingScoreService', ['getMatchingScores', 'generateVector', 'getTopMatches', 'getCandidateDetails']);
     mockAdbRequirementService = jasmine.createSpyObj('AdbRequirementService', ['getActiveRequirementsList']);
     mockCandidateService = jasmine.createSpyObj('RecruiterWorkflowCandidateService', ['getCandidateRatings']);
 
@@ -79,6 +87,8 @@ describe('JobMatchingScoreComponent - Enterprise Test Matrix (60+ Scenarios)', (
         createMockCandidate({ candidate_id: 102, name: 'Bob Jones', score: 65, email: 'bob.jones@example.com' })
       ]
     }));
+    sessionStorage.clear();
+    mockJobScoreService.getCandidateDetails.and.returnValue(of(candidateDetails()));
     // too many candidates to rank: the specs below see the latest-first list, unless they say otherwise
     mockJobScoreService.getTopMatches.and.returnValue(of({ available: false, total_candidates: 2 } as any));
     mockCandidateService.getCandidateRatings.and.returnValue(of([
@@ -464,13 +474,10 @@ describe('JobMatchingScoreComponent - Enterprise Test Matrix (60+ Scenarios)', (
       expect(document.body.style.overflow).toBe('');
     });
 
-    it('8.8 openResume should call window.open with target _blank if URL provided', () => {
+    it('8.8 openResume should do nothing while no profile is open', () => {
       spyOn(window, 'open');
-      component.openResume('https://example.com/resume.pdf');
-      expect(window.open).toHaveBeenCalledWith('https://example.com/resume.pdf', '_blank');
-
-      component.openResume(null);
-      expect(window.open).toHaveBeenCalledTimes(1); // Not called again
+      component.openResume();
+      expect(window.open).not.toHaveBeenCalled();
     });
   });
 
@@ -1162,6 +1169,149 @@ describe('JobMatchingScoreComponent - Enterprise Test Matrix (60+ Scenarios)', (
       component.generateScore(pending);
       press('Best 100');
       expect(mockJobScoreService.getTopMatches).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe('Contact, pay and resume come on click', () => {
+    const listRow = () => {
+      const row = createMockCandidate();
+      delete row.email;
+      delete row.phone_number;
+      delete row.resume;
+      return row;
+    };
+    const modal = (): HTMLElement => fixture.nativeElement.querySelector('.elegant-modal-content');
+    const fakeTab = () => ({ opener: window as any, location: { href: '' }, close: jasmine.createSpy('close') });
+
+    function openProfile(): void {
+      component.openProfileModal(listRow());
+      fixture.detectChanges();
+    }
+
+    it('asks for one candidate\'s details when their name is clicked', () => {
+      openProfile();
+      expect(mockJobScoreService.getCandidateDetails).toHaveBeenCalledOnceWith(101);
+      const text = modal().textContent!;
+      for (const value of ['alice.smith@example.com', '+91 9876543210', '12.00', '15 - 18 LPA', 'View Resume']) {
+        expect(text).toContain(value);
+      }
+    });
+
+    it('shows no email or phone in the table', () => {
+      component.selectedJobId = 10;
+      component.onJobSelect();
+      fixture.detectChanges();
+      const table = fixture.nativeElement.querySelector('.table-wrapper').textContent;
+      expect(table).toContain('Alice Smith');
+      expect(table).not.toContain('alice.smith@example.com');
+      expect(table).not.toContain('9876543210');
+    });
+
+    it('says it is loading, and offers Retry if it cannot load', () => {
+      const request = new Subject<any>();
+      mockJobScoreService.getCandidateDetails.and.returnValue(request);
+      openProfile();
+      expect(modal().textContent).toContain('Loading contact and pay details...');
+      expect(modal().textContent).not.toContain('No Resume Attached');
+      request.error({ status: 500 });
+      fixture.detectChanges();
+      expect(modal().textContent).toContain('Could not load the contact and pay details.');
+      mockJobScoreService.getCandidateDetails.and.returnValue(of(candidateDetails()));
+      modal().querySelector<HTMLButtonElement>('.details-retry')!.click();
+      fixture.detectChanges();
+      expect(modal().textContent).toContain('alice.smith@example.com');
+    });
+
+    it('does not show a late answer in the next candidate\'s window', () => {
+      const late = new Subject<any>();
+      mockJobScoreService.getCandidateDetails.and.returnValue(late);
+      openProfile();
+      component.closeProfileModal();
+      mockJobScoreService.getCandidateDetails.and.returnValue(of(candidateDetails({ email: 'bob@x.test' })));
+      openProfile();
+      late.next(candidateDetails({ email: 'alice@x.test' }));
+      expect(component.profileDetails!.email).toBe('bob@x.test');
+    });
+
+    it('gets a fresh resume link on each View Resume, without giving the tab an opener', () => {
+      const tab = fakeTab();
+      spyOn(window, 'open').and.returnValue(tab as any);
+      openProfile();
+      mockJobScoreService.getCandidateDetails.and.returnValue(
+        of(candidateDetails({ resume: 'https://files.test/fresh.pdf' }))
+      );
+      component.openResume();
+      expect(window.open).toHaveBeenCalledOnceWith('', '_blank');
+      expect(tab.opener).toBeNull();
+      expect(tab.location.href).toBe('https://files.test/fresh.pdf');
+    });
+
+    it('closes the empty tab and says so when there is no link', () => {
+      const tab = fakeTab();
+      spyOn(window, 'open').and.returnValue(tab as any);
+      openProfile();
+      mockJobScoreService.getCandidateDetails.and.returnValue(of(candidateDetails({ resume: null })));
+      component.openResume();
+      fixture.detectChanges();
+      expect(tab.close).toHaveBeenCalled();
+      expect(modal().textContent).toContain('The resume cannot be opened right now.');
+    });
+
+    it('says to allow pop-ups when the tab is blocked', () => {
+      spyOn(window, 'open').and.returnValue(null);
+      openProfile();
+      component.openResume();
+      fixture.detectChanges();
+      expect(modal().textContent).toContain('Allow pop-ups for this site');
+    });
+  });
+
+  describe('The ranking survives a reload', () => {
+    const ranking = () => of({
+      available: true, total_candidates: 1, needs_info_count: 0, pending_count: 0,
+      candidates: [createMockCandidate()]
+    } as any);
+
+    function reload(): void {
+      fixture = TestBed.createComponent(JobMatchingScoreComponent);
+      component = fixture.componentInstance;
+      fixture.detectChanges();
+    }
+
+    function pick(): void {
+      component.selectedJobId = 10;
+      component.onJobSelect();
+    }
+
+    beforeEach(() => {
+      localStorage.setItem('user_id', '7');
+      mockJobScoreService.getTopMatches.and.returnValue(ranking());
+      pick();
+      mockJobScoreService.getTopMatches.calls.reset();
+    });
+
+    afterEach(() => localStorage.removeItem('user_id'));
+
+    it('is shown again without ranking', () => {
+      reload();
+      pick();
+      expect(mockJobScoreService.getTopMatches).not.toHaveBeenCalled();
+      expect(component.candidatesScores.length).toBe(1);
+    });
+
+    it('is not shown to another user in the same tab', () => {
+      localStorage.setItem('user_id', '8');
+      reload();
+      pick();
+      expect(mockJobScoreService.getTopMatches).toHaveBeenCalledTimes(1);
+    });
+
+    it('is ranked again after half an hour', () => {
+      const later = Date.now() + 31 * 60 * 1000;
+      spyOn(Date, 'now').and.returnValue(later);
+      reload();
+      pick();
+      expect(mockJobScoreService.getTopMatches).toHaveBeenCalledTimes(1);
     });
   });
 });
