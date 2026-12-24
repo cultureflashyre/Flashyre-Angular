@@ -153,6 +153,40 @@ describe('RecruiterWorkflowBulkImportComponent import wizard', () => {
     expect(c.userCustomMapping['0']).toBe('skills');
   });
 
+  describe('deleting an import', () => {
+    const click = () => jasmine.createSpyObj<Event>('Event', ['stopPropagation']);
+    const item = () => batch({ id: 'b1', file_name: 'sheet.xlsx' });
+
+    beforeEach(() => {
+      api.deleteTrackerBatch = jasmine.createSpy('deleteTrackerBatch');
+    });
+
+    it('says before deleting that worked-on people are kept', () => {
+      const confirmSpy = spyOn(window, 'confirm').and.returnValue(false);
+      c.deleteTrackerBatchItem(item(), click());
+      expect(confirmSpy.calls.mostRecent().args[0]).toContain('worked on');
+      expect(api.deleteTrackerBatch).not.toHaveBeenCalled();
+    });
+
+    it('says afterwards how many people were removed and kept', () => {
+      spyOn(window, 'confirm').and.returnValue(true);
+      const message = 'The import was removed. 98 people removed. 2 kept because they have been worked on.';
+      api.deleteTrackerBatch.and.returnValue(of({ success: true, message, removed: 98, kept: 2 }));
+      c.deleteTrackerBatchItem(item(), click());
+      expect(c.showAlert).toBeTrue();
+      expect(c.alertMessage).toBe(message);
+    });
+
+    it('says when the import could not be deleted', () => {
+      spyOn(window, 'confirm').and.returnValue(true);
+      spyOn(console, 'error');
+      api.deleteTrackerBatch.and.returnValue(throwError(() => ({ error: { error: 'This import is still running.' } })));
+      c.deleteTrackerBatchItem(item(), click());
+      expect(c.alertMessage).toBe('This import is still running.');
+      expect(c.showAlert).toBeTrue();
+    });
+  });
+
   describe('leaving Review', () => {
     beforeEach(() => {
       c.continueFromUpload();

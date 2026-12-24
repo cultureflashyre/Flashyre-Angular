@@ -1072,15 +1072,20 @@ export class RecruiterWorkflowBulkImportComponent implements OnInit, OnDestroy {
   deleteTrackerBatchItem(batch: UploadBatchDetail, event: Event): void {
     event.stopPropagation();
     const displayName = this.getDisplayFileName(batch.file_name);
-    if (!confirm(`Are you sure you want to delete tracker batch "${displayName}" and its imported candidates?`)) {
+    if (!confirm(`Delete the import "${displayName}"? The people it added are removed, except anyone who has been `
+      + 'worked on since (added to a job, edited, given a resume, or updated by a later import). Those are kept.')) {
       return;
     }
     this.bulkImportService.deleteTrackerBatch(batch.id).subscribe({
-      next: () => {
+      next: (res) => {
+        this.alertMessage = res.message;
+        this.showAlert = true;
         this.loadBatchHistory();
       },
       error: (err) => {
         console.error('Failed to delete tracker batch:', err);
+        this.alertMessage = err.error?.error || 'Could not delete the import.';
+        this.showAlert = true;
       }
     });
   }

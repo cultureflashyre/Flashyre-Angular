@@ -26,6 +26,7 @@ export class JobMatchingScoreComponent implements OnInit {
   allNeedsInfoCandidates: NeedsInfoCandidate[] = []; // Full needs info list
   needsInfoCandidates: NeedsInfoCandidate[] = []; // Filtered needs info list
   skippedCandidates: any[] = []; // Candidates missing embeddings
+  needsSkills = false; // The job lists no skill, so nothing is scored
 
   isLoading = false;
   isInitialLoading = true;
@@ -176,6 +177,7 @@ export class JobMatchingScoreComponent implements OnInit {
         this.allNeedsInfoCandidates = data.needs_info_candidates || [];
         this.needsInfoCandidates = [...this.allNeedsInfoCandidates];
         this.skippedCandidates = data.skipped_candidates || [];
+        this.needsSkills = !!data.needs_skills;
         
         // Clean up location strings
         this.allCandidatesScores.forEach((c: any) => {

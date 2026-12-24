@@ -913,4 +913,29 @@ describe('JobMatchingScoreComponent - Enterprise Test Matrix (60+ Scenarios)', (
       expect(component.getLocationText(0)).toContain('No matching location');
     });
   });
+
+  describe('A job without skills', () => {
+    const empty = { candidates: [], needs_info_candidates: [], skipped_candidates: [] };
+
+    it('asks for skills instead of showing "No Matches Found"', () => {
+      mockJobScoreService.getMatchingScores.and.returnValue(of({ ...empty, needs_skills: true } as any));
+      component.selectedJobId = 10;
+      component.onJobSelect();
+      fixture.detectChanges();
+      const text = fixture.nativeElement.textContent;
+      expect(text).toContain('Add skills to this requirement to see matching scores');
+      expect(text).not.toContain('No Matches Found');
+    });
+
+    it('drops the message when a job with skills is picked next', () => {
+      mockJobScoreService.getMatchingScores.and.returnValue(of({ ...empty, needs_skills: true } as any));
+      component.selectedJobId = 10;
+      component.onJobSelect();
+      mockJobScoreService.getMatchingScores.and.returnValue(of(empty as any));
+      component.selectedJobId = 20;
+      component.onJobSelect();
+      fixture.detectChanges();
+      expect(fixture.nativeElement.textContent).not.toContain('Add skills to this requirement');
+    });
+  });
 });
