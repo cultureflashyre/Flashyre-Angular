@@ -1314,4 +1314,84 @@ describe('JobMatchingScoreComponent - Enterprise Test Matrix (60+ Scenarios)', (
       expect(mockJobScoreService.getTopMatches).toHaveBeenCalledTimes(1);
     });
   });
+
+  describe('Errors are said, with a way to try again', () => {
+    const text = () => fixture.nativeElement.textContent;
+    const press = (css: string) => {
+      fixture.nativeElement.querySelector(css).click();
+      fixture.detectChanges();
+    };
+    const listed = (extra: any = {}) => of({
+      candidates: [createMockCandidate()], total_candidates: 1, has_more: false, needs_info_count: 0, ...extra
+    } as any);
+
+    function pick(): void {
+      component.selectedJobId = 10;
+      component.onJobSelect();
+      fixture.detectChanges();
+    }
+
+    it('says the requirements could not be loaded, and Retry loads them', () => {
+      mockAdbRequirementService.getActiveRequirementsList.and.returnValue(throwError(() => ({ status: 500 })));
+      component.fetchJobs();
+      fixture.detectChanges();
+      expect(text()).toContain('Could not load your job requirements.');
+      mockAdbRequirementService.getActiveRequirementsList.and.returnValue(of(mockJobs));
+      press('.jobs-retry');
+      expect(component.availableJobs.length).toBe(3);
+      expect(text()).not.toContain('Could not load your job requirements.');
+    });
+
+    it('does not call a failed rating history "no history"', () => {
+      mockCandidateService.getCandidateRatings.and.returnValue(throwError(() => ({ status: 500 })));
+      component.openRatingHistoryModal(createMockCandidate());
+      fixture.detectChanges();
+      expect(text()).toContain('Could not load the rating history.');
+      expect(text()).not.toContain('No rating history found');
+      mockCandidateService.getCandidateRatings.and.returnValue(of([] as any));
+      press('.ratings-retry');
+      expect(text()).toContain('No rating history found');
+      expect(text()).not.toContain('Could not load the rating history.');
+    });
+
+    it('does not show one candidate\'s late rating history under another', () => {
+      const late = new Subject<any>();
+      mockCandidateService.getCandidateRatings.and.returnValue(late);
+      component.openRatingHistoryModal(createMockCandidate());
+      component.closeRatingHistoryModal();
+      mockCandidateService.getCandidateRatings.and.returnValue(of([] as any));
+      component.openRatingHistoryModal(createMockCandidate({ candidate_id: 102 }));
+      late.next([{ id: 1 }]);
+      expect(component.ratingHistory).toEqual([]);
+    });
+
+    it('shows the message of an error sent as an object', () => {
+      mockJobScoreService.getMatchingScores.and.returnValue(
+        throwError(() => ({ error: { error: { message: 'The service is down.' } } }))
+      );
+      pick();
+      expect(text()).toContain('The service is down.');
+      expect(text()).not.toContain('[object Object]');
+    });
+
+    it('says when the AI did not answer, and Retry asks again', () => {
+      mockJobScoreService.getMatchingScores.and.returnValue(listed({ ai_unavailable: true }));
+      pick();
+      expect(text()).toContain('AI matching is not answering. These scores compare skill names.');
+      mockJobScoreService.getMatchingScores.and.returnValue(listed({ ai_unavailable: false }));
+      press('.ai-retry');
+      expect(text()).not.toContain('AI matching is not answering.');
+    });
+
+    it('does not keep a ranking made without the AI', () => {
+      mockJobScoreService.getTopMatches.and.returnValue(of({
+        available: true, candidates: [createMockCandidate()], total_candidates: 1,
+        needs_info_count: 0, pending_count: 0, ai_unavailable: true
+      } as any));
+      pick();
+      expect(text()).toContain('AI matching is not answering.');
+      pick();
+      expect(mockJobScoreService.getTopMatches).toHaveBeenCalledTimes(2);
+    });
+  });
 });

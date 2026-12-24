@@ -50,6 +50,8 @@ export class JobMatchingScoreComponent implements OnInit {
   isLoading = false;
   isInitialLoading = true;
   errorMessage: string = '';
+  jobsError = '';
+  aiUnavailable = false; // scored by skill names because the AI did not answer
 
   readonly pageSize = 30;
 
@@ -85,6 +87,8 @@ export class JobMatchingScoreComponent implements OnInit {
   selectedCandidateForRating: any = null;
   ratingHistory: any[] = [];
   isLoadingRatings = false;
+  ratingsError = '';
+  private ratingsRequest?: Subscription;
 
   @HostListener('document:keydown.escape', ['$event'])
   handleEscapeKey(event?: KeyboardEvent) {
@@ -153,7 +157,14 @@ export class JobMatchingScoreComponent implements OnInit {
     this.fetchJobs();
   }
 
+  // An error reply is a string, or an object holding the message
+  private errorText(err: any, fallback: string): string {
+    const error = err?.error?.error;
+    return err?.error?.detail || (typeof error === 'string' ? error : error?.message) || fallback;
+  }
+
   fetchJobs() {
+    this.jobsError = '';
     this.adbRequirementService.getActiveRequirementsList().subscribe({
       next: (res: any) => {
         // The endpoint returns a direct list now, not paginated
@@ -162,6 +173,7 @@ export class JobMatchingScoreComponent implements OnInit {
       },
       error: (err) => {
         console.error('Error loading jobs:', err);
+        this.jobsError = 'Could not load your job requirements.';
         this.isInitialLoading = false;
       }
     });
@@ -199,6 +211,7 @@ export class JobMatchingScoreComponent implements OnInit {
         this.hasMore = !!data.has_more;
         this.needsInfoCount = data.needs_info_count || 0;
         this.needsSkills = !!data.needs_skills;
+        this.aiUnavailable = !!data.ai_unavailable;
         this.activeSearch = search;
         this.loadedPages = 1;
         this.computeStats();
@@ -207,7 +220,7 @@ export class JobMatchingScoreComponent implements OnInit {
       },
       error: (err) => {
         console.error('Error loading scores:', err);
-        this.errorMessage = err?.error?.detail || err?.error?.error || 'Unable to compute matching scores. Please try again.';
+        this.errorMessage = this.errorText(err, 'Unable to compute matching scores. Please try again.');
         this.clearList();
       }
     });
@@ -233,6 +246,7 @@ export class JobMatchingScoreComponent implements OnInit {
     this.hasMore = false;
     this.needsInfoCount = 0;
     this.pendingCount = 0;
+    this.aiUnavailable = false;
     this.isLoading = false;
   }
 
@@ -261,7 +275,7 @@ export class JobMatchingScoreComponent implements OnInit {
           this.loadScores();
           return;
         }
-        this.keepRanking(jobId, res);
+        if (!res.ai_unavailable) this.keepRanking(jobId, res); // so that it is ranked again
         this.showRanking(res);
       },
       error: (err) => {
@@ -273,7 +287,7 @@ export class JobMatchingScoreComponent implements OnInit {
         console.error('Error ranking candidates:', err);
         this.errorMessage = err?.status === 429
           ? 'The server is busy. Please try again in a minute.'
-          : err?.error?.detail || err?.error?.error || 'Unable to compute matching scores. Please try again.';
+          : this.errorText(err, 'Unable to compute matching scores. Please try again.');
         this.clearList();
       }
     });
@@ -310,6 +324,7 @@ export class JobMatchingScoreComponent implements OnInit {
     this.needsInfoCount = res.needs_info_count || 0;
     this.pendingCount = res.pending_count || 0;
     this.needsSkills = !!res.needs_skills;
+    this.aiUnavailable = !!res.ai_unavailable;
     this.hasMore = false;
     this.shownCount = this.pageSize;
     this.computeStats();
@@ -403,9 +418,7 @@ export class JobMatchingScoreComponent implements OnInit {
         this.applyFilters();
       },
       error: (err) => {
-        const error = err?.error?.error;
-        this.generateErrors[id] = (typeof error === 'string' ? error : error?.message)
-          || 'Could not generate the score. Please try again.';
+        this.generateErrors[id] = this.errorText(err, 'Could not generate the score. Please try again.');
         this.generatingIds.delete(id);
       }
     });
@@ -635,23 +648,30 @@ export class JobMatchingScoreComponent implements OnInit {
     if (!candidate || !candidate.candidate_id) return;
     this.selectedCandidateForRating = candidate;
     this.showRatingHistoryModal = true;
-    this.isLoadingRatings = true;
-    this.ratingHistory = [];
     document.body.style.overflow = 'hidden';
+    this.loadRatings();
+  }
 
-    this.candidateService.getCandidateRatings(candidate.candidate_id).subscribe({
+  loadRatings() {
+    this.ratingsRequest?.unsubscribe(); // never one candidate's history under another's name
+    this.isLoadingRatings = true;
+    this.ratingsError = '';
+    this.ratingHistory = [];
+    this.ratingsRequest = this.candidateService.getCandidateRatings(this.selectedCandidateForRating.candidate_id).subscribe({
       next: (ratings: any[]) => {
         this.ratingHistory = ratings || [];
         this.isLoadingRatings = false;
       },
       error: (err) => {
         console.error('Error fetching candidate rating history:', err);
+        this.ratingsError = 'Could not load the rating history.';
         this.isLoadingRatings = false;
       }
     });
   }
 
   closeRatingHistoryModal() {
+    this.ratingsRequest?.unsubscribe();
     this.showRatingHistoryModal = false;
     this.selectedCandidateForRating = null;
     this.ratingHistory = [];

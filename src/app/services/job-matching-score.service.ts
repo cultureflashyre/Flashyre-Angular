@@ -60,6 +60,7 @@ export interface JobMatchingResponse {
     page_size: number;
     has_more: boolean;
     needs_info_count: number;
+    ai_unavailable?: boolean; // matching is on, but the scores compare skill names
     candidates: ScoredCandidate[];
 }
 
@@ -72,6 +73,7 @@ export interface TopMatchesResponse {
     total_candidates: number;
     needs_info_count: number;
     pending_count: number; // no vector yet, so not ranked
+    ai_unavailable?: boolean;
     candidates: ScoredCandidate[];
 }
 

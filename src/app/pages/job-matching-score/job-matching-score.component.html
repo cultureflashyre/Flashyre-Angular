@@ -56,6 +56,10 @@
         </div>
       </div>
 
+      <p class="pending-error list-note" role="alert" *ngIf="jobsError">
+        {{ jobsError }} <button type="button" class="refresh-btn jobs-retry" (click)="fetchJobs()">Retry</button>
+      </p>
+
       <!-- Error Alert Banner -->
       <div class="error-banner" *ngIf="errorMessage && !isLoading" role="alert">
         <div class="error-banner-icon">
@@ -143,6 +147,10 @@
         <button type="button" class="refresh-btn" *ngIf="view === 'top'" (click)="loadTop(true)">Refresh ranking</button>
       </div>
       <ng-container *ngIf="selectedJobId && !isLoading && !errorMessage && !needsSkills">
+        <p class="list-note" role="status" *ngIf="aiUnavailable">
+          AI matching is not answering. These scores compare skill names. Try again in a few minutes.
+          <button type="button" class="refresh-btn ai-retry" (click)="retryLoadScores()">Retry</button>
+        </p>
         <p class="list-note" *ngIf="view === 'top' && candidatesScores.length > 0">
           Showing the best {{ candidatesScores.length }} matches from {{ totalCandidates }} candidates.
         </p>
@@ -804,8 +812,12 @@
           <p style="color: var(--ink-3); font-size: 13.5px; margin: 0;">Loading evaluation history...</p>
         </div>
 
+        <p class="pending-error" role="alert" *ngIf="ratingsError">
+          {{ ratingsError }} <button type="button" class="refresh-btn ratings-retry" (click)="loadRatings()">Retry</button>
+        </p>
+
         <!-- Empty State -->
-        <div *ngIf="!isLoadingRatings && ratingHistory.length === 0" style="text-align: center; padding: 40px 20px; color: var(--ink-3);">
+        <div *ngIf="!isLoadingRatings && !ratingsError && ratingHistory.length === 0" style="text-align: center; padding: 40px 20px; color: var(--ink-3);">
           <svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="currentColor" stroke-width="1.5" style="opacity: 0.5; margin-bottom: 8px;">
             <circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>
           </svg>
