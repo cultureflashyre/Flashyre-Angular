@@ -16,27 +16,54 @@ describe('RecruiterWorkflowBulkImportService preview API', () => {
   });
   afterEach(() => http.verify());
 
+  /** A new file is sent to storage before anything is asked about it. */
+  function sendFile(file: File): void {
+    http.expectOne(base + 'uploads/').flush({ upload_url: 'https://store/x', content_type: 'text/csv', upload: 't' });
+    const put = http.expectOne('https://store/x');
+    expect(put.request.method).toBe('PUT');
+    expect(put.request.body).toBe(file);
+    expect(put.request.headers.has('Authorization')).toBeFalse();
+    put.flush('');
+    http.expectOne(base + 'uploads/complete/').flush({ file_id: 'f1' });
+  }
+
   it('createPreview posts file, mapping JSON and sourcer id as multipart', () => {
     const file = new File(['a'], 'sheet.xlsx');
     service.createPreview(file, { '0': 'first_name' }, '7').subscribe();
+    sendFile(file);
     const req = http.expectOne(base + 'previews/');
     expect(req.request.method).toBe('POST');
     const body = req.request.body as FormData;
-    expect((body.get('file') as File).name).toBe('sheet.xlsx');
+    expect(body.get('file_id')).toBe('f1');
     expect(body.get('mapping')).toBe('{"0":"first_name"}');
     expect(body.get('sourcer_id')).toBe('7');
     req.flush({ id: 'p1' });
   });
 
   it('createPreview omits sourcer_id when none is given', () => {
-    service.createPreview(new File(['a'], 's.csv'), {}).subscribe();
+    const sheet = new File(['a'], 's.csv');
+    service.createPreview(sheet, {}).subscribe();
+    sendFile(sheet);
     const req = http.expectOne(base + 'previews/');
     expect((req.request.body as FormData).has('sourcer_id')).toBeFalse();
     req.flush({});
   });
 
+  it('sends a file only once for the headers and the preview', () => {
+    const file = new File(['a'], 's.csv');
+    service.previewHeaders(file).subscribe();
+    sendFile(file);
+    http.expectOne(base + 'preview-headers/').flush({});
+    service.createPreview(file, {}, undefined, { sheets: ['A', 'B'] }).subscribe();
+    const req = http.expectOne(base + 'previews/');
+    expect((req.request.body as FormData).get('sheets')).toBe('["A","B"]');
+    req.flush({});
+  });
+
   it('previewHeaders sends only the file by default', () => {
-    service.previewHeaders(new File(['a'], 's.csv')).subscribe();
+    const sheet = new File(['a'], 's.csv');
+    service.previewHeaders(sheet).subscribe();
+    sendFile(sheet);
     const req = http.expectOne(base + 'preview-headers/');
     const body = req.request.body as FormData;
     expect(body.has('sheet')).toBeFalse();
@@ -45,7 +72,9 @@ describe('RecruiterWorkflowBulkImportService preview API', () => {
   });
 
   it('previewHeaders sends the chosen sheet and header row', () => {
-    service.previewHeaders(new File(['a'], 's.xlsx'), { sheet: 'Candidates', headerRow: 8 }).subscribe();
+    const sheet = new File(['a'], 's.xlsx');
+    service.previewHeaders(sheet, { sheet: 'Candidates', headerRow: 8 }).subscribe();
+    sendFile(sheet);
     const req = http.expectOne(base + 'preview-headers/');
     const body = req.request.body as FormData;
     expect(body.get('sheet')).toBe('Candidates');
@@ -54,7 +83,9 @@ describe('RecruiterWorkflowBulkImportService preview API', () => {
   });
 
   it('createPreview repeats the sheet and header row so it reads the same table', () => {
-    service.createPreview(new File(['a'], 's.xlsx'), { '0': 'email' }, undefined, { sheet: 'Data', headerRow: 3 }).subscribe();
+    const sheet = new File(['a'], 's.xlsx');
+    service.createPreview(sheet, { '0': 'email' }, undefined, { sheet: 'Data', headerRow: 3 }).subscribe();
+    sendFile(sheet);
     const req = http.expectOne(base + 'previews/');
     const body = req.request.body as FormData;
     expect(body.get('sheet')).toBe('Data');

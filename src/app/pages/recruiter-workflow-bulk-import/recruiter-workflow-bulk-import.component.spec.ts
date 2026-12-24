@@ -1,4 +1,4 @@
-import { of, throwError } from 'rxjs';
+import { of, throwError, Subject } from 'rxjs';
 import { Router, ActivatedRoute } from '@angular/router';
 import { RecruiterWorkflowBulkImportComponent } from './recruiter-workflow-bulk-import.component';
 import {
@@ -54,7 +54,7 @@ describe('RecruiterWorkflowBulkImportComponent import wizard', () => {
 
   beforeEach(() => {
     api = jasmine.createSpyObj('RecruiterWorkflowBulkImportService', [
-      'previewHeaders', 'createPreview', 'executePreview', 'downloadProblems', 'downloadTemplate',
+      'previewHeaders', 'createPreview', 'listPreviews', 'getPreview', 'pollPreview', 'discardPreview', 'executePreview', 'downloadProblems', 'downloadTemplate',
       'pollBatchProgress', 'pollResumeBatchProgress', 'uploadResumeZip', 'getBatches', 'getResumeBatches',
       'getBatchErrors',
     ]);
@@ -67,6 +67,8 @@ describe('RecruiterWorkflowBulkImportComponent import wizard', () => {
     }));
     api.executePreview.and.returnValue(of({ success: true, job_id: 'job-1', message: 'Import started.', batch: batch({ status: 'PENDING' }) }));
     api.pollBatchProgress.and.returnValue(of(batch({ status: 'PROCESSING' })));
+    api.listPreviews.and.returnValue(of({ results: [] }));
+    api.discardPreview.and.returnValue(of(undefined));
     router = jasmine.createSpyObj('Router', ['navigate']);
     c = new RecruiterWorkflowBulkImportComponent(
       api,
@@ -412,6 +414,68 @@ describe('RecruiterWorkflowBulkImportComponent import wizard', () => {
       const item = c.previewReportItems[0];
       expect(c.reasonLabel({ ...item, reason: 'serial_number' })).toBe('Row numbers ignored');
       expect(c.reasonLabel({ ...item, reason: 'no_header' })).toBe('No header, no match');
+    });
+  });
+
+  describe('several sheets and large sheets', () => {
+    const two = () => ({ ...headerResponse(GOOD_MAPPING), sheet: 'North', sheet_names: ['North', 'South'] });
+    const summary = (over: any) => ({
+      id: 'p1', sheet: 'North', total: 1, counts: {}, filter_counts: {}, fixes_suggested: 0,
+      file_name: 'sheet.xlsx', expires_at: '', header_row_index: 0, status: 'ready', ...over,
+    });
+
+    beforeEach(() => api.previewHeaders.and.returnValue(of(two())));
+
+    it('ticks the shown sheet, and Select all sends every sheet with the shown one first', () => {
+      c.continueFromUpload();
+      expect(c.selectedSheets).toEqual(['North']);
+      c.toggleAllSheets(true);
+      expect(c.allSheetsSelected).toBeTrue();
+      c.continueFromMap();
+      expect(api.createPreview).toHaveBeenCalledWith(file, GOOD_MAPPING, 'u7', { sheets: ['North', 'South'] });
+    });
+
+    it('cannot continue with no sheet ticked', () => {
+      c.continueFromUpload();
+      c.toggleSheet('North', false);
+      expect(c.canContinueFromMap).toBeFalse();
+    });
+
+    it('a sheet still being read cannot be imported until it is ready', () => {
+      api.createPreview.and.returnValue(of(summary({ status: 'reading', rows_read: 500 }) as any));
+      const states = new Subject<any>();
+      api.pollPreview.and.returnValue(states);
+      c.continueFromUpload();
+      c.continueFromMap();
+      expect(c.previewReady).toBeFalse();
+      c.importNow();
+      expect(api.executePreview).not.toHaveBeenCalled();
+      states.next(summary({ total: 900, counts: { created_complete: 900 } }));
+      expect(c.previewReady).toBeTrue();
+      expect(c.importRowCount).toBe(900);
+    });
+
+    it('after one sheet is imported the next one is offered', () => {
+      api.createPreview.and.returnValue(of(summary({
+        previews: [summary({}), summary({ id: 'p2', sheet: 'South', total: 2 })],
+      }) as any));
+      c.continueFromUpload();
+      c.toggleAllSheets(true);
+      c.continueFromMap();
+      c.importNow();
+      expect(c.previews.map(p => p.id)).toEqual(['p2']);
+      c.reviewNextSheet();
+      expect(c.step).toBe('review');
+      expect(c.previewId).toBe('p2');
+    });
+
+    it('opens a sheet left waiting from earlier', () => {
+      c.resumePreview(summary({ id: 'old' }) as any);
+      expect(c.step).toBe('review');
+      expect(c.previewId).toBe('old');
+      c.requestStep('map');   // leaving does not throw the waiting sheet away
+      expect(c.step).toBe('upload');
+      expect(api.discardPreview).not.toHaveBeenCalled();
     });
   });
 

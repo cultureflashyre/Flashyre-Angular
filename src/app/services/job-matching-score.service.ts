@@ -56,30 +56,17 @@ export interface ScoredCandidate {
     placed_by_name?: string | null;
 }
 
-export interface NeedsInfoCandidate {
-    candidate_id: number;
-    name: string;
-    email: string;
-    phone_number: string;
-    available_fields: string[];
-    missing_fields: string[];
-    has_resume: boolean;
-    lead_pipeline: PipelineInfo | null;
-    active_applications: PipelineInfo[];
-    placement_status: string | null;
-    placement_job_title?: string | null;
-    placement_client_name?: string | null;
-    placed_by_name?: string | null;
-}
-
 export interface JobMatchingResponse {
     requirement_id: number;
     requirement_title: string;
     client_name: string;
-    total_candidates: number;
+    needs_skills?: boolean;
+    total_candidates: number; // all who match the search, not only this page
+    page: number;
+    page_size: number;
+    has_more: boolean;
+    needs_info_count: number;
     candidates: ScoredCandidate[];
-    needs_info_candidates: NeedsInfoCandidate[];
-    skipped_candidates: { id: number; name: string; email: string }[];
 }
 
 @Injectable({
@@ -98,8 +85,8 @@ export class JobMatchingScoreService {
         return this.http.get<JobMatchingResponse>(url);
     }
 
-    generateVector(candidateId: number): Observable<{ success: boolean }> {
-        const url = `${this.apiUrl}api/job-matching-score/candidates/${candidateId}/vector/`;
-        return this.http.post<{ success: boolean }>(url, {});
+    generateVector(candidateId: number, jobId: number): Observable<{ success: boolean; candidate?: ScoredCandidate }> {
+        const url = `${this.apiUrl}api/job-matching-score/candidates/${candidateId}/vector/?requirement_id=${jobId}`;
+        return this.http.post<{ success: boolean; candidate?: ScoredCandidate }>(url, {});
     }
 }

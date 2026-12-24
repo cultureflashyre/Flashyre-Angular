@@ -1,7 +1,7 @@
 import { Injectable } from '@angular/core';
-import { HttpClient, HttpParams, HttpResponse } from '@angular/common/http';
-import { Observable, timer } from 'rxjs';
-import { switchMap, takeWhile } from 'rxjs/operators';
+import { HttpBackend, HttpClient, HttpEventType, HttpParams, HttpResponse } from '@angular/common/http';
+import { BehaviorSubject, Observable, of, timer } from 'rxjs';
+import { filter, map, switchMap, takeWhile, tap } from 'rxjs/operators';
 import { environment } from 'src/environments/environment';
 
 export interface UploadBatchDetail {
@@ -77,6 +77,8 @@ export interface HeaderPreviewResponse {
 /** Overrides for where the table is: a sheet name and/or the real Excel row of the header. */
 export interface SheetLayoutOptions {
   sheet?: string;
+  /** Several sheets of one workbook; each gets its own review. */
+  sheets?: string[];
   headerRow?: number;
 }
 
@@ -224,7 +226,16 @@ export interface RowPreview {
   merged_rows?: number[];
 }
 
+/** A sheet on its way to Review: the server reads and checks a large one in the background. */
+export type PreviewStatus = 'reading' | 'checking' | 'ready' | 'failed';
+
 export interface ImportPreviewSummary {
+  status?: PreviewStatus;
+  rows_read?: number;
+  rows_checked?: number;
+  error?: string;
+  previews?: ImportPreviewSummary[];
+  skipped_sheets?: { sheet: string; reason: string }[];
   id: string;
   total: number;
   counts: Record<string, number>;
@@ -274,7 +285,46 @@ export interface PreviewExecuteResponse {
 export class RecruiterWorkflowBulkImportService {
   private baseUrl = environment.apiUrl + 'api/bulk-import/';
 
-  constructor(private http: HttpClient) {}
+  /** Percent of the file sent so far; null when nothing is being sent. */
+  readonly uploadProgress = new BehaviorSubject<number | null>(null);
+  /** Sends straight to storage, without the sign-in header the app's interceptor adds. */
+  private storage: HttpClient;
+  private uploaded = new WeakMap<File, string>();
+
+  constructor(private http: HttpClient, backend: HttpBackend) {
+    this.storage = new HttpClient(backend);
+  }
+
+  /** The id of the file on the server, sending it first unless that was already done. */
+  private fileId(file: File): Observable<string> {
+    const known = this.uploaded.get(file);
+    if (known) {
+      return of(known);
+    }
+    return this.http
+      .post<{ upload_url: string; content_type: string; upload: string }>(
+        `${this.baseUrl}uploads/`, { name: file.name, size: file.size })
+      .pipe(
+        switchMap(ticket => this.storage.put(ticket.upload_url, file, {
+          headers: { 'Content-Type': ticket.content_type },
+          observe: 'events', reportProgress: true, responseType: 'text',
+        }).pipe(
+          tap(event => {
+            if (event.type === HttpEventType.UploadProgress) {
+              this.uploadProgress.next(Math.round((100 * event.loaded) / (event.total || file.size)));
+            }
+          }),
+          filter(event => event.type === HttpEventType.Response),
+          switchMap(() => this.http.post<{ file_id: string }>(
+            `${this.baseUrl}uploads/complete/`, { upload: ticket.upload })),
+        )),
+        map(done => done.file_id),
+        tap({
+          next: id => { this.uploaded.set(file, id); this.uploadProgress.next(null); },
+          error: () => this.uploadProgress.next(null),
+        }),
+      );
+  }
 
   // -------------------------------------------------------------
   // SPREADSHEET TRACKER IMPORT METHODS
@@ -283,10 +333,12 @@ export class RecruiterWorkflowBulkImportService {
    * Fast header extraction and 3-tier dynamic header mapping preview.
    */
   previewHeaders(file: File, layout?: SheetLayoutOptions): Observable<HeaderPreviewResponse> {
-    const formData = new FormData();
-    formData.append('file', file);
-    this.appendLayout(formData, layout);
-    return this.http.post<HeaderPreviewResponse>(`${this.baseUrl}preview-headers/`, formData);
+    return this.fileId(file).pipe(switchMap(id => {
+      const formData = new FormData();
+      formData.append('file_id', id);
+      this.appendLayout(formData, layout);
+      return this.http.post<HeaderPreviewResponse>(`${this.baseUrl}preview-headers/`, formData);
+    }));
   }
 
   /**
@@ -562,6 +614,9 @@ export class RecruiterWorkflowBulkImportService {
     if (layout?.sheet) {
       formData.append('sheet', layout.sheet);
     }
+    if (layout?.sheets?.length) {
+      formData.append('sheets', JSON.stringify(layout.sheets));
+    }
     if (layout?.headerRow) {
       formData.append('header_row', String(layout.headerRow));
     }
@@ -571,17 +626,40 @@ export class RecruiterWorkflowBulkImportService {
   createPreview(
     file: File, mapping: Record<string, string>, sourcerId?: string, layout?: SheetLayoutOptions
   ): Observable<ImportPreviewSummary> {
-    const formData = new FormData();
-    formData.append('file', file);
-    formData.append('mapping', JSON.stringify(mapping || {}));
-    if (sourcerId) {
-      formData.append('sourcer_id', sourcerId);
-    }
-    this.appendLayout(formData, layout);
-    return this.http.post<ImportPreviewSummary>(`${this.baseUrl}previews/`, formData);
+    return this.fileId(file).pipe(switchMap(id => {
+      const formData = new FormData();
+      formData.append('file_id', id);
+      formData.append('mapping', JSON.stringify(mapping || {}));
+      if (sourcerId) {
+        formData.append('sourcer_id', sourcerId);
+      }
+      this.appendLayout(formData, layout);
+      return this.http.post<ImportPreviewSummary>(`${this.baseUrl}previews/`, formData);
+    }));
   }
 
   /** One page (100 rows) of the staged rows, optionally filtered. */
+  getPreview(id: string): Observable<ImportPreviewSummary> {
+    return this.http.get<ImportPreviewSummary>(`${this.baseUrl}previews/${id}/`);
+  }
+
+  /** The caller's uploads still waiting to be reviewed. */
+  listPreviews(): Observable<{ results: ImportPreviewSummary[] }> {
+    return this.http.get<{ results: ImportPreviewSummary[] }>(`${this.baseUrl}previews/`);
+  }
+
+  discardPreview(id: string): Observable<void> {
+    return this.http.delete<void>(`${this.baseUrl}previews/${id}/`);
+  }
+
+  /** Asks every few seconds until the sheet is ready for review or has failed. */
+  pollPreview(id: string, pollIntervalMs: number = 2000): Observable<ImportPreviewSummary> {
+    return timer(pollIntervalMs, pollIntervalMs).pipe(
+      switchMap(() => this.getPreview(id)),
+      takeWhile(p => p.status === 'reading' || p.status === 'checking', true)
+    );
+  }
+
   getPreviewRows(id: string, page: number = 1, filter: PreviewFilter = 'all'): Observable<PreviewRowsResponse> {
     const params = new HttpParams().set('page', page.toString()).set('filter', filter);
     return this.http.get<PreviewRowsResponse>(`${this.baseUrl}previews/${id}/rows/`, { params });

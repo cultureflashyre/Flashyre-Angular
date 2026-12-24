@@ -70,12 +70,14 @@ describe('JobMatchingScoreComponent - Enterprise Test Matrix (60+ Scenarios)', (
       requirement_title: 'Senior Full Stack Engineer',
       client_name: 'Acme Corp',
       total_candidates: 2,
+      page: 1,
+      page_size: 30,
+      has_more: false,
+      needs_info_count: 0,
       candidates: [
         createMockCandidate({ candidate_id: 101, name: 'Alice Smith', score: 85 }),
         createMockCandidate({ candidate_id: 102, name: 'Bob Jones', score: 65, email: 'bob.jones@example.com' })
-      ],
-      needs_info_candidates: [],
-      skipped_candidates: []
+      ]
     }));
     mockCandidateService.getCandidateRatings.and.returnValue(of([
       { id: 1, rated_by_name: 'HR Lead', overall_score: 4.5, created_at: '2026-09-01T10:00:00Z', notes: 'Great candidate', candidate: 101, rating_category: 'General', scores: [], job_title: 'Developer' }
@@ -110,10 +112,10 @@ describe('JobMatchingScoreComponent - Enterprise Test Matrix (60+ Scenarios)', (
       expect(component.isInitialLoading).toBeTrue();
       expect(component.isLoading).toBeFalse();
       expect(component.errorMessage).toBe('');
-      expect(component.displayPage).toBe(1);
+      expect(component.hasMore).toBeFalse();
       expect(component.pageSize).toBe(30);
       expect(component.allCandidatesScores.length).toBe(0);
-      expect(component.skippedCandidates.length).toBe(0);
+      expect(component.needsInfoCount).toBe(0);
     });
 
     it('1.2 should call getActiveRequirementsList on ngOnInit', () => {
@@ -171,7 +173,7 @@ describe('JobMatchingScoreComponent - Enterprise Test Matrix (60+ Scenarios)', (
     it('2.4 should invoke loadScores() with selectedJobId', () => {
       component.selectedJobId = 10;
       component.onJobSelect();
-      expect(mockJobScoreService.getMatchingScores).toHaveBeenCalledWith(10);
+      expect(mockJobScoreService.getMatchingScores).toHaveBeenCalledWith(10, 1, '');
     });
 
     it('2.5 loadScores() should no-op if selectedJobId is null', () => {
@@ -191,7 +193,7 @@ describe('JobMatchingScoreComponent - Enterprise Test Matrix (60+ Scenarios)', (
       component.loadScores();
       expect(component.allCandidatesScores.length).toBe(2);
       expect(component.candidatesScores.length).toBe(2);
-      expect(component.paginatedCandidates.length).toBe(2);
+      expect(component.candidatesScores.length).toBe(2);
     });
 
     it('3.2 should parse direct array response payload', () => {
@@ -302,7 +304,7 @@ describe('JobMatchingScoreComponent - Enterprise Test Matrix (60+ Scenarios)', (
 
       retryBtn.nativeElement.click();
       expect(component.retryLoadScores).toHaveBeenCalled();
-      expect(mockJobScoreService.getMatchingScores).toHaveBeenCalledWith(10);
+      expect(mockJobScoreService.getMatchingScores).toHaveBeenCalledWith(10, 1, '');
     });
   });
 
@@ -366,101 +368,38 @@ describe('JobMatchingScoreComponent - Enterprise Test Matrix (60+ Scenarios)', (
     });
   });
 
-  describe('6. Search Filtering & Debounce', () => {
+  describe('6. Search', () => {
     beforeEach(() => {
-      component.allCandidatesScores = [
-        createMockCandidate({ name: 'Alice Smith', email: 'alice@corp.com', phone_number: '+91 9988776655' }),
-        createMockCandidate({ name: 'Bob Jones', email: 'bob@enterprise.com', phone_number: '+1 4155552671' }),
-        createMockCandidate({ name: 'Charlie Brown', email: 'charlie@gmail.com', phone_number: '+91 9123456789' })
-      ];
-      component.applyFilters();
+      component.selectedJobId = 10;
     });
 
-    it('6.1 should filter candidates by name case-insensitively', () => {
-      component.searchQuery = 'alice';
-      component.applyFilters();
-      expect(component.candidatesScores.length).toBe(1);
-      expect(component.candidatesScores[0].name).toBe('Alice Smith');
-    });
-
-    it('6.2 should filter candidates by email', () => {
-      component.searchQuery = 'enterprise.com';
-      component.applyFilters();
-      expect(component.candidatesScores.length).toBe(1);
-      expect(component.candidatesScores[0].name).toBe('Bob Jones');
-    });
-
-    it('6.3 should filter candidates by phone number', () => {
-      component.searchQuery = '415555';
-      component.applyFilters();
-      expect(component.candidatesScores.length).toBe(1);
-      expect(component.candidatesScores[0].name).toBe('Bob Jones');
-    });
-
-    it('6.4 should restore full list when search query is cleared', () => {
-      component.searchQuery = 'alice';
-      component.applyFilters();
-      expect(component.candidatesScores.length).toBe(1);
-
-      component.searchQuery = '';
-      component.applyFilters();
-      expect(component.candidatesScores.length).toBe(3);
-    });
-
-    it('6.5 onSearchChange should debounce and execute applyFilters after 300ms', fakeAsync(() => {
-      spyOn(component, 'applyFilters').and.callThrough();
-      component.searchQuery = 'Charlie';
+    it('6.1 searching asks the server, once, after 300ms', fakeAsync(() => {
+      mockJobScoreService.getMatchingScores.calls.reset();
+      component.searchQuery = 'ali';
       component.onSearchChange();
-
-      expect(component.applyFilters).not.toHaveBeenCalled();
-      tick(150);
-      expect(component.applyFilters).not.toHaveBeenCalled();
-      tick(150);
-      expect(component.applyFilters).toHaveBeenCalled();
-      expect(component.candidatesScores.length).toBe(1);
+      tick(200);
+      component.searchQuery = 'alice';
+      component.onSearchChange();
+      tick(299);
+      expect(mockJobScoreService.getMatchingScores).not.toHaveBeenCalled();
+      tick(1);
+      expect(mockJobScoreService.getMatchingScores).toHaveBeenCalledOnceWith(10, 1, 'alice');
     }));
-  });
 
-  describe('7. Pagination Calculations & Navigation', () => {
-    beforeEach(() => {
-      component.pageSize = 10;
-      const cands = [];
-      for (let i = 1; i <= 35; i++) {
-        cands.push(createMockCandidate({ candidate_id: i, name: `Candidate ${i}` }));
-      }
-      component.allCandidatesScores = cands;
-      component.applyFilters();
-    });
-
-    it('7.1 should calculate displayTotalPages based on pageSize', () => {
-      expect(component.displayTotalPages).toBe(4); // 35 / 10 = 4 pages
-      expect(component.paginatedCandidates.length).toBe(10);
-    });
-
-    it('7.2 goToPage should update displayPage and paginate candidates', () => {
-      component.goToPage(2);
-      expect(component.displayPage).toBe(2);
-      expect(component.paginatedCandidates.length).toBe(10);
-      expect(component.paginatedCandidates[0].name).toBe('Candidate 11');
-
-      component.goToPage(4);
-      expect(component.displayPage).toBe(4);
-      expect(component.paginatedCandidates.length).toBe(5); // remaining 5
-    });
-
-    it('7.3 goToPage should ignore out-of-bound pages (<1 or >total)', () => {
-      component.goToPage(0);
-      expect(component.displayPage).toBe(1);
-
-      component.goToPage(5);
-      expect(component.displayPage).toBe(1);
-    });
-
-    it('7.4 getPageNumbers should return correct sequence of visible page numbers', () => {
-      component.goToPage(2);
-      const pages = component.getPageNumbers();
-      expect(pages).toEqual([1, 2, 3, 4]);
-    });
+    it('6.2 keeps the search box on screen while searching and when nothing is found', fakeAsync(() => {
+      component.loadScores();
+      const request = new Subject<any>();
+      mockJobScoreService.getMatchingScores.and.returnValue(request);
+      component.searchQuery = 'nobody';
+      component.onSearchChange();
+      tick(300);
+      fixture.detectChanges();
+      expect(fixture.nativeElement.querySelector('#candidateSearchInput')).not.toBeNull();
+      request.next({ candidates: [], total_candidates: 0, has_more: false, needs_info_count: 0 });
+      fixture.detectChanges();
+      expect(fixture.nativeElement.querySelector('#candidateSearchInput')).not.toBeNull();
+      expect(fixture.nativeElement.textContent).toContain('No candidates match your search "nobody"');
+    }));
   });
 
   describe('8. Modals: Open, Populate & Close', () => {
@@ -534,19 +473,6 @@ describe('JobMatchingScoreComponent - Enterprise Test Matrix (60+ Scenarios)', (
   });
 
   describe('9. Skipped Candidates & Empty State Banners', () => {
-    it('9.1 should render skipped candidates alert when skippedCandidates length > 0', () => {
-      component.selectedJobId = 10;
-      component.skippedCandidates = [{ name: 'Unreadable Resume Candidate', email: 'unreadable@corp.com' }];
-      component.allCandidatesScores = [createMockCandidate()];
-      component.isLoading = false;
-      component.errorMessage = '';
-      fixture.detectChanges();
-
-      const text = fixture.nativeElement.textContent;
-      expect(text).toContain('candidate(s) could not be analyzed');
-      expect(text).toContain('Unreadable Resume Candidate');
-    });
-
     it('9.2 should render Pick a Job prompt when no requirement is selected', () => {
       component.selectedJobId = null;
       component.isInitialLoading = false;
@@ -575,6 +501,8 @@ describe('JobMatchingScoreComponent - Enterprise Test Matrix (60+ Scenarios)', (
       component.selectedJobId = 10;
       component.allCandidatesScores = [createMockCandidate({ name: 'Alice' })];
       component.searchQuery = 'NonExistentPerson';
+      component.activeSearch = 'NonExistentPerson';
+      component.allCandidatesScores = [];
       component.applyFilters();
       component.isLoading = false;
       component.errorMessage = '';
@@ -707,32 +635,6 @@ describe('JobMatchingScoreComponent - Enterprise Test Matrix (60+ Scenarios)', (
       // When isLoading is true, error-banner ngIf hides it (*ngIf="errorMessage && !isLoading")
       expect(retryBtn).toBeNull();
     });
-
-    it('12.4 pagination Prev button should be disabled on page 1', () => {
-      component.selectedJobId = 10;
-      component.pageSize = 1;
-      component.allCandidatesScores = [createMockCandidate({ candidate_id: 1 }), createMockCandidate({ candidate_id: 2 })];
-      component.applyFilters();
-      component.displayPage = 1;
-      component.isLoading = false;
-      fixture.detectChanges();
-
-      const prevBtn = fixture.debugElement.query(By.css('.pagination-controls button:first-child'));
-      expect(prevBtn.nativeElement.disabled).toBeTrue();
-    });
-
-    it('12.5 pagination Next button should be disabled on the last page', () => {
-      component.selectedJobId = 10;
-      component.pageSize = 1;
-      component.allCandidatesScores = [createMockCandidate({ candidate_id: 1 }), createMockCandidate({ candidate_id: 2 })];
-      component.applyFilters();
-      component.displayPage = 2;
-      component.isLoading = false;
-      fixture.detectChanges();
-
-      const nextBtn = fixture.debugElement.query(By.css('.pagination-controls button:last-child'));
-      expect(nextBtn.nativeElement.disabled).toBeTrue();
-    });
   });
 
   describe('13. WCAG Accessibility & Keyboard Navigation (Escape Closes Modals)', () => {
@@ -814,20 +716,6 @@ describe('JobMatchingScoreComponent - Enterprise Test Matrix (60+ Scenarios)', (
 
       const closeBtn = fixture.debugElement.query(By.css('.modal-close'));
       expect(closeBtn.nativeElement.getAttribute('aria-label')).toBe('Close details modal');
-    });
-
-    it('13.10 pagination buttons should have accessible aria-label attributes', () => {
-      component.selectedJobId = 10;
-      component.pageSize = 1;
-      component.allCandidatesScores = [createMockCandidate({ candidate_id: 1 }), createMockCandidate({ candidate_id: 2 })];
-      component.applyFilters();
-      component.isLoading = false;
-      fixture.detectChanges();
-
-      const prevBtn = fixture.debugElement.query(By.css('.page-btn[aria-label="Previous Page"]'));
-      const nextBtn = fixture.debugElement.query(By.css('.page-btn[aria-label="Next Page"]'));
-      expect(prevBtn).toBeTruthy();
-      expect(nextBtn).toBeTruthy();
     });
   });
 
@@ -965,30 +853,30 @@ describe('JobMatchingScoreComponent - Enterprise Test Matrix (60+ Scenarios)', (
       expect(button().textContent).toContain('Generate');
     });
 
-    it('is left out of the average and stays last in either sort order', () => {
-      open([scored(), waiting()]);
+    it('is left out of the average and stays last in either score order', () => {
+      open([waiting(), scored()]);
       expect(component.avgScore).toBe(85);
+      expect(component.candidatesScores.map(c => c.candidate_id)).toEqual([103, 101]);
       component.toggleScoreSort();
       expect(component.candidatesScores.map(c => c.candidate_id)).toEqual([101, 103]);
       component.toggleScoreSort();
       expect(component.candidatesScores.map(c => c.candidate_id)).toEqual([101, 103]);
     });
 
-    it('gets its score after Generate, without leaving the page being read', () => {
-      const many = Array.from({ length: 30 }, (_, i) => createMockCandidate({ candidate_id: 200 + i }));
-      open([...many, waiting()]);
-      component.goToPage(2);
-      fixture.detectChanges();
-      mockJobScoreService.generateVector.and.returnValue(of({ success: true }));
-      mockJobScoreService.getMatchingScores.and.returnValue(
-        answer([...many, createMockCandidate({ candidate_id: 103, score: 40, score_pending: false })])
-      );
+    it('gets its score after Generate, without loading the list again', () => {
+      open([waiting()]);
+      mockJobScoreService.getMatchingScores.calls.reset();
+      mockJobScoreService.generateVector.and.returnValue(of({
+        success: true,
+        candidate: createMockCandidate({ candidate_id: 103, score: 40, score_pending: false })
+      }));
       button().click();
       fixture.detectChanges();
-      expect(mockJobScoreService.generateVector).toHaveBeenCalledOnceWith(103);
-      expect(component.displayPage).toBe(2);
+      expect(mockJobScoreService.generateVector).toHaveBeenCalledOnceWith(103, 10);
+      expect(mockJobScoreService.getMatchingScores).not.toHaveBeenCalled();
       expect(button()).toBeNull();
       expect(fixture.nativeElement.querySelector('.score-text').textContent.trim()).toBe('40');
+      expect(component.avgScore).toBe(40);
     });
 
     it('cannot be asked twice while it is working', () => {
@@ -998,7 +886,7 @@ describe('JobMatchingScoreComponent - Enterprise Test Matrix (60+ Scenarios)', (
       button().click();
       fixture.detectChanges();
       expect(button().disabled).toBeTrue();
-      component.generateScore(component.paginatedCandidates[0]);
+      component.generateScore(component.candidatesScores[0]);
       expect(mockJobScoreService.generateVector).toHaveBeenCalledTimes(1);
     });
 
@@ -1016,5 +904,108 @@ describe('JobMatchingScoreComponent - Enterprise Test Matrix (60+ Scenarios)', (
         expect(button().disabled).toBeFalse();
       });
     }
+  });
+
+  describe('All candidates, thirty at a time', () => {
+    const row = (id: number, score = 60) => createMockCandidate({ candidate_id: id, score });
+    const page = (rows: any[], extra: any = {}) => of({
+      candidates: rows, total_candidates: 45, has_more: false, needs_info_count: 0, ...extra
+    } as any);
+    const text = () => fixture.nativeElement.textContent;
+    const more = (): HTMLButtonElement => fixture.nativeElement.querySelector('.load-more-btn');
+    const ids = () => component.candidatesScores.map(c => c.candidate_id);
+
+    function open(response: any): void {
+      mockJobScoreService.getMatchingScores.and.returnValue(response);
+      component.selectedJobId = 10;
+      component.onJobSelect();
+      fixture.detectChanges();
+    }
+
+    it('keeps the order received, latest first, until a score sort is chosen', () => {
+      open(page([row(2, 40), row(1, 90), row(3, 60)]));
+      expect(ids()).toEqual([2, 1, 3]);
+      component.toggleScoreSort();
+      expect(ids()).toEqual([1, 3, 2]);
+      component.toggleScoreSort();
+      expect(ids()).toEqual([2, 3, 1]);
+      component.toggleScoreSort();
+      expect(ids()).toEqual([2, 1, 3]);
+    });
+
+    it('adds the next thirty under those loaded, without repeating anyone', () => {
+      open(page([row(3), row(2)], { has_more: true }));
+      expect(text()).toContain('Sorting and counts cover the candidates loaded so far.');
+      expect(component.totalCandidates).toBe(45);
+      mockJobScoreService.getMatchingScores.and.returnValue(page([row(2), row(1)]));
+      more().click();
+      fixture.detectChanges();
+      expect(mockJobScoreService.getMatchingScores).toHaveBeenCalledWith(10, 2, '');
+      expect(ids()).toEqual([3, 2, 1]);
+      expect(more()).toBeNull();
+      expect(text()).not.toContain('loaded so far');
+    });
+
+    it('cannot ask for the next page twice, and keeps the list if it fails', () => {
+      open(page([row(1)], { has_more: true }));
+      const request = new Subject<any>();
+      mockJobScoreService.getMatchingScores.calls.reset();
+      mockJobScoreService.getMatchingScores.and.returnValue(request);
+      more().click();
+      fixture.detectChanges();
+      expect(more().disabled).toBeTrue();
+      component.loadMore();
+      expect(mockJobScoreService.getMatchingScores).toHaveBeenCalledTimes(1);
+      request.error({ status: 500 });
+      fixture.detectChanges();
+      expect(text()).toContain('Could not load more candidates');
+      expect(ids()).toEqual([1]);
+      expect(more().disabled).toBeFalse();
+    });
+
+    it('ignores a late answer for the job picked before', () => {
+      const late = new Subject<any>();
+      open(late);
+      mockJobScoreService.getMatchingScores.and.returnValue(page([row(5)]));
+      component.selectedJobId = 20;
+      component.onJobSelect();
+      late.next({ candidates: [row(9)] });
+      expect(ids()).toEqual([5]);
+    });
+
+    it('drops a search still waiting when another job is picked', fakeAsync(() => {
+      open(page([row(1)]));
+      component.searchQuery = 'ali';
+      component.onSearchChange();
+      mockJobScoreService.getMatchingScores.calls.reset();
+      component.selectedJobId = 20;
+      component.onJobSelect();
+      tick(300);
+      expect(mockJobScoreService.getMatchingScores).toHaveBeenCalledOnceWith(20, 1, '');
+    }));
+
+    it('does not put a score made for one job on the next job\'s list', () => {
+      const pending = createMockCandidate({ candidate_id: 7, score: null, score_pending: true });
+      open(page([pending]));
+      const request = new Subject<any>();
+      mockJobScoreService.generateVector.and.returnValue(request);
+      component.generateScore(pending);
+      mockJobScoreService.getMatchingScores.and.returnValue(page([row(7, 10)]));
+      component.selectedJobId = 20;
+      component.onJobSelect();
+      request.next({ success: true, candidate: row(7, 90) });
+      expect(component.candidatesScores[0].score).toBe(10);
+    });
+
+    it('says how many people in Needs info are not scored', () => {
+      open(page([row(1)], { needs_info_count: 7 }));
+      expect(text()).toContain('7 people in Needs info are not scored.');
+      expect(text()).toContain('Complete their profiles on the Candidates page to include them.');
+    });
+
+    it('uses the singular for one person', () => {
+      open(page([row(1)], { needs_info_count: 1 }));
+      expect(text()).toContain('1 person in Needs info is not scored.');
+    });
   });
 });

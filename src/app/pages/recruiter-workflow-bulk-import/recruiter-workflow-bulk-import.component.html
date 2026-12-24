@@ -376,7 +376,7 @@
                       <input type="file" (change)="onTrackerFileSelected($event)" accept=".xlsx,.xls,.csv" hidden />
                       Browse Spreadsheet
                     </label>
-                    <div class="drop-hint">Up to 20 MB</div>
+                    <div class="drop-hint">Up to 200 MB</div>
                   </div>
 
                   <div *ngIf="selectedTrackerFile" class="selected-file-view">
@@ -447,6 +447,17 @@
               </div>
 
 
+              <div class="wiz-waiting" data-note="waiting-previews" *ngIf="waitingPreviews.length">
+                <strong>Waiting for your review</strong>
+                <ul>
+                  <li *ngFor="let p of waitingPreviews">
+                    <span>{{ p.file_name }}<ng-container *ngIf="p.sheet && p.sheet !== 'CSV'"> · {{ p.sheet }}</ng-container></span>
+                    <span class="wiz-hint">{{ previewProgress(p) }}</span>
+                    <button type="button" class="btn-xs" data-action="resume-preview" (click)="resumePreview(p)">Open</button>
+                  </li>
+                </ul>
+              </div>
+
               <div class="wiz-row">
                 <div class="sourcer-selection-box" *ngIf="selectedTrackerFile && recruitersList?.length">
                   <label class="sourcer-label" for="wizSourcer">
@@ -466,7 +477,7 @@
                   [disabled]="(!selectedTrackerFile && !hasResumeFiles) || isUploadingResumes || isPreviewingHeaders"
                   (click)="continueFromUpload()">
                   <span *ngIf="isPreviewingHeaders || isUploadingResumes" class="btn-spinner"></span>
-                  {{ isPreviewingHeaders ? 'Reading columns...' : (isUploadingResumes ? 'Uploading Resumes...' : (selectedTrackerFile ? 'Continue' : 'Upload resumes')) }}
+                  {{ isPreviewingHeaders ? ((uploadProgress$ | async) != null ? 'Uploading ' + (uploadProgress$ | async) + '%...' : 'Reading columns...') : (isUploadingResumes ? 'Uploading Resumes...' : (selectedTrackerFile ? 'Continue' : 'Upload resumes')) }}
                 </button>
               </div>
             </section>
@@ -492,6 +503,14 @@
                   <button type="button" class="btn-xs primary" data-action="header-row-apply" [disabled]="isPreviewingHeaders" (click)="applyHeaderRow()">Use this row</button>
                 </span>
               </div>
+
+              <fieldset class="wiz-sheets" data-note="sheet-list" *ngIf="sheetNames.length > 1">
+                <legend>Sheets to import. Each one gets its own review.</legend>
+                <label><input type="checkbox" data-field="all-sheets" [checked]="allSheetsSelected"
+                  (change)="toggleAllSheets($any($event.target).checked)" /> Select all</label>
+                <label *ngFor="let name of sheetNames"><input type="checkbox" [attr.data-sheet]="name" [checked]="selectedSheets.includes(name)"
+                  (change)="toggleSheet(name, $any($event.target).checked)" /> {{ name }}</label>
+              </fieldset>
 
               <div *ngIf="missingRequiredList.length > 0" class="mapping-alert-banner" data-note="unmapped-mandatory">
                 <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
@@ -557,11 +576,25 @@
               <div class="wiz-row">
                 <h3>Review rows</h3>
                 <span class="wiz-spacer"></span>
-                <button type="button" class="btn" data-action="download-preview-problems"
+                <button type="button" class="btn" data-action="download-preview-problems" *ngIf="previewReady"
                   [disabled]="isDownloadingProblems" (click)="downloadProblemRows('preview')">Download problem rows (.csv)</button>
               </div>
 
-              <app-import-review-grid [previewId]="previewId" (countsChange)="onReviewCountsChange($event)"></app-import-review-grid>
+              <div class="wiz-tabs" data-note="sheet-previews" *ngIf="previews.length > 1">
+                <button type="button" class="btn-xs" *ngFor="let p of previews" [class.primary]="p.id === previewId"
+                  [title]="previewProgress(p)" (click)="openPreview(p)">{{ p.sheet }}</button>
+              </div>
+              <div class="wiz-note" data-note="skipped-sheets" *ngFor="let s of skippedSheets">
+                Sheet '{{ s.sheet }}' is left out: {{ s.reason }}
+              </div>
+
+              <div class="progress-card" data-note="preview-progress" role="status" *ngIf="previewPending && previewSummary">
+                <p>{{ previewProgress(previewSummary) }}</p>
+                <p class="wiz-hint">You can leave this page. The sheet will be waiting on the Upload step.</p>
+              </div>
+              <div class="upload-error-banner" *ngIf="previewSummary?.status === 'failed'">{{ previewSummary?.error }}</div>
+
+              <app-import-review-grid *ngIf="previewReady" [previewId]="previewId" (countsChange)="onReviewCountsChange($event)"></app-import-review-grid>
 
               <div *ngIf="importErrorMsg" class="upload-error-banner">{{ importErrorMsg }}</div>
 
@@ -581,7 +614,7 @@
                 <span class="wiz-spacer"></span>
                 <span class="wiz-hint">Ticked fixes are saved. Unticked ones keep the email empty. Rows with problems still import and land in Needs info.</span>
                 <button type="button" class="btn primary" data-action="import"
-                  [disabled]="isExecuting || !previewId" (click)="importNow()">
+                  [disabled]="isExecuting || !previewReady" (click)="importNow()">
                   <span *ngIf="isExecuting" class="btn-spinner"></span>
                   {{ isExecuting ? 'Starting...' : (importRowCount ? 'Import ' + importRowCount + ' rows' : 'Import') }}
                 </button>
@@ -638,6 +671,7 @@
                   [disabled]="isDownloadingProblems" (click)="downloadProblemRows('job')">Download problem rows (.csv)</button>
                 <button type="button" class="btn" data-action="open-needs-info" (click)="openNeedsInfo()">Open Needs info</button>
                 <span class="wiz-spacer"></span>
+                <button type="button" class="btn" data-action="next-sheet" *ngIf="previews.length" (click)="reviewNextSheet()">Review next sheet</button>
                 <button type="button" class="btn primary" data-action="import-another" (click)="importAnother()">Import another sheet</button>
               </div>
             </section>

@@ -116,6 +116,13 @@ export class RecruiterWorkflowBulkImportComponent implements OnInit, OnDestroy {
   sheetOverride: string | null = null;
   headerRowOverride: number | null = null;
   showHeaderRowEditor: boolean = false;
+  /** Sheets ticked for import, when the workbook has several. */
+  selectedSheets: string[] = [];
+  /** The sheets of this upload (or waiting from earlier), each with its own review. */
+  previews: ImportPreviewSummary[] = [];
+  skippedSheets: { sheet: string; reason: string }[] = [];
+  waitingPreviews: ImportPreviewSummary[] = [];
+  private previewPolls: Subscription[] = [];
   headerRowInput: number | string | null = null;
   previewId: string | null = null;
   previewSummary: ImportPreviewSummary | null = null;
@@ -251,6 +258,11 @@ export class RecruiterWorkflowBulkImportComponent implements OnInit, OnDestroy {
     return this.myApprovalRequests.filter(r => r.status === this.approvalStatusFilter);
   }
 
+  /** Percent of the chosen file sent so far; null when nothing is being sent. */
+  get uploadProgress$() {
+    return this.bulkImportService.uploadProgress;
+  }
+
   constructor(
     private bulkImportService: RecruiterWorkflowBulkImportService,
     private candidateService: RecruiterWorkflowCandidateService,
@@ -265,6 +277,7 @@ export class RecruiterWorkflowBulkImportComponent implements OnInit, OnDestroy {
     this.loadBatchHistory();
     this.loadResumeBatches();
     this.loadUnmatchedResumes();
+    this.loadWaitingPreviews();
     this.candidateSearchSub = this.candidateSearch$.pipe(debounceTime(300)).subscribe(term => this.searchCandidates(term));
     this.applyDatePreset(this.isRecruiterRole ? 'last_7_days' : 'last_30_days');
 
@@ -377,6 +390,7 @@ export class RecruiterWorkflowBulkImportComponent implements OnInit, OnDestroy {
     this.candidateRequest?.unsubscribe();
     this.stopPolling();
     this.stopResumePolling();
+    this.stopPreviewPolls();
     if (this.approvalNotificationSub) {
       this.approvalNotificationSub.unsubscribe();
       this.approvalNotificationSub = null;
@@ -399,6 +413,8 @@ export class RecruiterWorkflowBulkImportComponent implements OnInit, OnDestroy {
     if (tab === 'history') {
       this.loadBatchHistory();
       this.loadResumeBatches();
+    } else if (tab === 'upload') {
+      this.loadWaitingPreviews();
     } else if (tab === 'unmatched') {
       this.loadUnmatchedResumes();
     } else if (tab === 'reports') {
@@ -591,7 +607,8 @@ export class RecruiterWorkflowBulkImportComponent implements OnInit, OnDestroy {
   }
 
   get canContinueFromMap(): boolean {
-    return !!this.previewData && this.hasMappedColumn && !this.isCreatingPreview;
+    return !!this.previewData && this.hasMappedColumn && !this.isCreatingPreview
+      && (this.sheetNames.length < 2 || this.sheetsToImport.length > 0);
   }
 
   /** A Location column is mapped but no Preferred location column: the server uses Location as preferred location. */
@@ -615,10 +632,14 @@ export class RecruiterWorkflowBulkImportComponent implements OnInit, OnDestroy {
     this.headerRowOverride = null;
     this.showHeaderRowEditor = false;
     this.headerRowInput = null;
+    this.selectedSheets = [];
     this.discardPreview();
   }
 
   private discardPreview(): void {
+    this.stopPreviewPolls();
+    this.previews = [];
+    this.skippedSheets = [];
     this.previewId = null;
     this.previewSummary = null;
     this.previewCounts = {};
@@ -660,6 +681,9 @@ export class RecruiterWorkflowBulkImportComponent implements OnInit, OnDestroy {
           this.userCustomMapping = { ...res.mapping };
           this.headerRowIndex = res.header_row_index || 0;
           this.discardPreview();
+          if (!this.selectedSheets.length && res.sheet) {
+            this.selectedSheets = [res.sheet];
+          }
           this.missingRequiredFields = this.missingRequiredList;
           this.mapErrorMsg = null;
           this.step = 'map';
@@ -694,14 +718,42 @@ export class RecruiterWorkflowBulkImportComponent implements OnInit, OnDestroy {
     if (this.sheetOverride || (this.previewData?.sheet && this.sheetNames.length > 1)) {
       layout.sheet = this.sheetOverride || this.previewData?.sheet;
     }
+    const sheets = this.sheetsToImport;
+    if (sheets.length > 1 || (sheets.length === 1 && layout.sheet && sheets[0] !== layout.sheet)) {
+      layout.sheets = sheets;
+      delete layout.sheet;
+    }
     if (this.headerRowOverride) {
       layout.headerRow = this.headerRowOverride;
     }
-    return layout.sheet || layout.headerRow ? layout : undefined;
+    return layout.sheet || layout.sheets || layout.headerRow ? layout : undefined;
+  }
+
+  /** Ticked sheets, the one shown on the Map step first (a typed header row belongs to it). */
+  get sheetsToImport(): string[] {
+    const shown = this.chosenSheet;
+    const ticked = this.sheetNames.filter(name => this.selectedSheets.includes(name));
+    return ticked.includes(shown) ? [shown, ...ticked.filter(n => n !== shown)] : ticked;
+  }
+
+  get allSheetsSelected(): boolean {
+    return this.sheetNames.length > 0 && this.sheetsToImport.length === this.sheetNames.length;
+  }
+
+  toggleSheet(name: string, ticked: boolean): void {
+    this.selectedSheets = ticked
+      ? [...this.selectedSheets.filter(n => n !== name), name]
+      : this.selectedSheets.filter(n => n !== name);
+  }
+
+  toggleAllSheets(ticked: boolean): void {
+    this.selectedSheets = ticked ? [...this.sheetNames] : [];
   }
 
   onSheetChange(sheet: string): void {
     if (!sheet || sheet === this.chosenSheet) { return; }
+    // a single ticked sheet follows the picker; several ticked sheets stay as they are
+    if (this.selectedSheets.length <= 1) { this.selectedSheets = [sheet]; }
     this.sheetOverride = sheet;
     this.headerRowOverride = null;      // the typed row belonged to the other sheet
     this.mapErrorMsg = null;
@@ -788,11 +840,10 @@ export class RecruiterWorkflowBulkImportComponent implements OnInit, OnDestroy {
       .pipe(finalize(() => { this.isCreatingPreview = false; }))
       .subscribe({
         next: (summary: ImportPreviewSummary) => {
-          this.previewSummary = summary;
-          this.previewId = summary.id;
-          this.previewCounts = summary.counts || {};
           this.importErrorMsg = null;
           this.step = 'review';
+          this.skippedSheets = summary.skipped_sheets || [];
+          this.showPreviews(summary.previews?.length ? summary.previews : [summary], summary);
         },
         error: (err: any) => {
           this.mapErrorMsg = err.error?.error || err.error?.detail || 'Could not read the rows of this sheet.';
@@ -800,10 +851,88 @@ export class RecruiterWorkflowBulkImportComponent implements OnInit, OnDestroy {
       });
   }
 
+  // ---- sheets waiting for review: progress while the server reads them, and coming back later
+  private showPreviews(previews: ImportPreviewSummary[], first: ImportPreviewSummary = previews[0]): void {
+    this.stopPreviewPolls();
+    this.previews = previews;
+    this.openPreview(first);
+    previews.filter(p => p.status === 'reading' || p.status === 'checking').forEach(p => {
+      this.previewPolls.push(this.bulkImportService.pollPreview(p.id).subscribe({
+        next: state => this.onPreviewState(state),
+        error: (err: any) => {
+          this.importErrorMsg = err.error?.error || 'Could not check on this sheet. Open it again from the Upload step.';
+        }
+      }));
+    });
+  }
+
+  openPreview(preview: ImportPreviewSummary): void {
+    this.previewSummary = preview;
+    this.previewId = preview.id;
+    this.previewCounts = preview.counts || {};
+  }
+
+  private onPreviewState(state: ImportPreviewSummary): void {
+    this.previews = this.previews.map(p => p.id === state.id ? { ...p, ...state } : p);
+    if (state.id === this.previewId) {
+      this.openPreview(this.previews.find(p => p.id === state.id)!);
+    }
+  }
+
+  private stopPreviewPolls(): void {
+    this.previewPolls.forEach(s => s.unsubscribe());
+    this.previewPolls = [];
+  }
+
+  get previewPending(): boolean {
+    const status = this.previewSummary?.status;
+    return status === 'reading' || status === 'checking';
+  }
+
+  get previewReady(): boolean {
+    return !!this.previewId && !this.previewPending && this.previewSummary?.status !== 'failed';
+  }
+
+  previewProgress(p: ImportPreviewSummary): string {
+    if (p.status === 'reading') { return `Reading rows: ${p.rows_read || 0} so far`; }
+    if (p.status === 'checking') { return `Checking rows: ${p.rows_checked || 0} of ${p.rows_read || 0}`; }
+    if (p.status === 'failed') { return p.error || 'This sheet could not be read.'; }
+    return `${p.total} rows ready to review`;
+  }
+
+  loadWaitingPreviews(): void {
+    this.bulkImportService.listPreviews().subscribe({
+      next: res => { this.waitingPreviews = res.results || []; },
+      error: () => { this.waitingPreviews = []; }
+    });
+  }
+
+  resumePreview(preview: ImportPreviewSummary): void {
+    this.resetPreviewState();
+    this.importErrorMsg = null;
+    this.step = 'review';
+    this.showPreviews([preview]);
+  }
+
+  /** Results step: the next sheet of the same upload that has not been imported. */
+  reviewNextSheet(): void {
+    this.stopPolling();
+    this.resultsJobId = null;
+    this.importErrorMsg = null;
+    this.step = 'review';
+    this.showPreviews(this.previews);
+  }
+
   /** Moves between steps. Leaving Review for an earlier step discards the staged rows, so it asks first. */
   requestStep(target: ImportWizardStep): void {
     if (this.wizardLocked || target === this.step) { return; }
     if (this.step === 'review' && (target === 'upload' || target === 'map')) {
+      if (!this.previewData) {   // opened from the waiting list: leaving keeps it waiting
+        this.discardPreview();
+        this.step = 'upload';
+        this.loadWaitingPreviews();
+        return;
+      }
       this.pendingStep = target;
       this.showLeaveReviewConfirm = true;
       return;
@@ -815,7 +944,9 @@ export class RecruiterWorkflowBulkImportComponent implements OnInit, OnDestroy {
     const target = this.pendingStep || 'map';
     this.showLeaveReviewConfirm = false;
     this.pendingStep = null;
-    this.discardPreview();   // a new preview is built from the mapping when the recruiter continues again
+    // a new preview is built from the mapping when the recruiter continues again
+    this.previews.forEach(p => this.bulkImportService.discardPreview(p.id).subscribe({ error: () => {} }));
+    this.discardPreview();
     this.step = target;
   }
 
@@ -830,7 +961,7 @@ export class RecruiterWorkflowBulkImportComponent implements OnInit, OnDestroy {
 
   /** Review step "Import": always allowed, whatever problems are left. */
   importNow(): void {
-    if (!this.previewId || this.isExecuting) { return; }
+    if (!this.previewId || !this.previewReady || this.isExecuting) { return; }
     this.isExecuting = true;
     this.importErrorMsg = null;
     this.bulkImportService
@@ -849,6 +980,7 @@ export class RecruiterWorkflowBulkImportComponent implements OnInit, OnDestroy {
   }
 
   private startWizardImport(jobId: string, batch?: UploadBatchDetail): void {
+    this.previews = this.previews.filter(p => p.id !== this.previewId);
     this.resultsJobId = jobId;
     this.currentTrackerBatch = batch || null;
     this.activeLiveType = 'tracker';

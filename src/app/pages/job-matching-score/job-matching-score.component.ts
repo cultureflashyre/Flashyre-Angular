@@ -1,8 +1,9 @@
 import { Component, OnInit, HostListener } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { Router, RouterModule } from '@angular/router';
-import { JobMatchingScoreService, NeedsInfoCandidate, ScoredCandidate } from '../../services/job-matching-score.service';
+import { RouterModule } from '@angular/router';
+import { Subscription } from 'rxjs';
+import { JobMatchingScoreService, ScoredCandidate } from '../../services/job-matching-score.service';
 import { AdbRequirementService } from '../../services/adb-requirement.service';
 import { RecruiterSidebarComponent } from '../../components/recruiter-sidebar/recruiter-sidebar.component';
 import { RecruiterWorkflowCandidateService } from '../../services/recruiter-workflow-candidate.service';
@@ -20,12 +21,16 @@ export class JobMatchingScoreComponent implements OnInit {
   selectedJobTitle: string = '';
   selectedClientName: string = '';
 
-  allCandidatesScores: any[] = []; // Full list from backend
-  candidatesScores: any[] = []; // Filtered list
-  paginatedCandidates: any[] = []; // Sliced list for display
-  allNeedsInfoCandidates: NeedsInfoCandidate[] = []; // Full needs info list
-  needsInfoCandidates: NeedsInfoCandidate[] = []; // Filtered needs info list
-  skippedCandidates: any[] = []; // Candidates missing embeddings
+  allCandidatesScores: any[] = []; // Loaded so far, latest added first
+  candidatesScores: any[] = []; // The same, in the chosen order
+  totalCandidates = 0; // All who match, loaded or not
+  hasMore = false;
+  needsInfoCount = 0; // People in Needs info, who are not scored
+  activeSearch = ''; // The search the loaded list answers
+  isLoadingMore = false;
+  loadMoreError = '';
+  private loadedPages = 0;
+  private listRequest?: Subscription;
   needsSkills = false; // The job lists no skill, so nothing is scored
   generatingIds = new Set<number>(); // Rows whose score is being made
   generateErrors: Record<number, string> = {};
@@ -34,13 +39,10 @@ export class JobMatchingScoreComponent implements OnInit {
   isInitialLoading = true;
   errorMessage: string = '';
 
-  // Pagination
-  displayPage = 1;
-  pageSize = 30;
-  displayTotalPages = 1;
+  readonly pageSize = 30;
 
   // Sorting
-  scoreSortOrder: 'desc' | 'asc' = 'desc';
+  sortOrder: 'latest' | 'desc' | 'asc' = 'latest';
 
   // Multi-pipeline Popover
   activePipelinePopoverCandidateId: number | null = null;
@@ -128,8 +130,7 @@ export class JobMatchingScoreComponent implements OnInit {
   constructor(
     private jobScoreService: JobMatchingScoreService,
     private adbRequirementService: AdbRequirementService,
-    private candidateService: RecruiterWorkflowCandidateService,
-    private router: Router
+    private candidateService: RecruiterWorkflowCandidateService
   ) {}
 
   ngOnInit() {
@@ -159,49 +160,36 @@ export class JobMatchingScoreComponent implements OnInit {
       this.selectedClientName = job.client_name;
     }
 
+    clearTimeout(this.searchTimeout);
     this.searchQuery = '';
-    this.generateErrors = {};
+    this.activeSearch = '';
     this.loadScores();
   }
 
-  // keepPage: refresh in place, without the loading screen or going back to page 1
-  loadScores(keepPage = false) {
+  // Page 1 for the chosen job. A search refreshes the list in place, so the box keeps its focus.
+  loadScores(searching = false) {
     if (!this.selectedJobId) return;
-    this.isLoading = !keepPage;
+    this.listRequest?.unsubscribe(); // a late answer must not overwrite this one
+    this.isLoading = !searching;
+    this.isLoadingMore = false;
     this.errorMessage = '';
+    this.loadMoreError = '';
+    this.generateErrors = {};
+    this.generatingIds.clear();
+    const search = this.searchQuery.trim();
 
-    // We can pass the search query to the backend as planned, 
-    // but since the backend returns all candidates and caches them, 
-    // fetching the full list and filtering client-side provides a faster UX 
-    // while allowing stats to remain global for the job.
-    this.jobScoreService.getMatchingScores(this.selectedJobId).subscribe({
+    this.listRequest = this.jobScoreService.getMatchingScores(this.selectedJobId, 1, search).subscribe({
       next: (res: any) => {
         const data = res.results || res;
-        this.allCandidatesScores = Array.isArray(data) ? data : (data.candidates || []);
-        this.allNeedsInfoCandidates = data.needs_info_candidates || [];
-        this.needsInfoCandidates = [...this.allNeedsInfoCandidates];
-        this.skippedCandidates = data.skipped_candidates || [];
+        this.allCandidatesScores = this.cleanRows(Array.isArray(data) ? data : (data.candidates || []));
+        this.totalCandidates = data.total_candidates ?? this.allCandidatesScores.length;
+        this.hasMore = !!data.has_more;
+        this.needsInfoCount = data.needs_info_count || 0;
         this.needsSkills = !!data.needs_skills;
-        
-        // Clean up location strings
-        this.allCandidatesScores.forEach((c: any) => {
-          let locObj = c.preferred_location || c.current_location || '';
-          try {
-            if (typeof locObj === 'string' && locObj.includes('{"name":')) {
-              const parsed = JSON.parse(locObj.replace(/'/g, '"'));
-              if (Array.isArray(parsed)) {
-                locObj = parsed.map((loc: any) => loc.name || '').filter(Boolean).join(', ');
-              }
-            }
-          } catch (e) {}
-          c.preferred_location = locObj || '';
-        });
-
-        const page = this.displayPage;
+        this.activeSearch = search;
+        this.loadedPages = 1;
         this.computeStats();
         this.applyFilters();
-        if (keepPage) this.goToPage(page);
-        this.generatingIds.clear();
         this.isLoading = false;
       },
       error: (err) => {
@@ -209,13 +197,55 @@ export class JobMatchingScoreComponent implements OnInit {
         this.errorMessage = err?.error?.detail || err?.error?.error || 'Unable to compute matching scores. Please try again.';
         this.allCandidatesScores = [];
         this.candidatesScores = [];
-        this.paginatedCandidates = [];
-        this.allNeedsInfoCandidates = [];
-        this.needsInfoCandidates = [];
-        this.generatingIds.clear();
+        this.totalCandidates = 0;
+        this.hasMore = false;
+        this.needsInfoCount = 0;
         this.isLoading = false;
       }
     });
+  }
+
+  loadMore() {
+    if (!this.selectedJobId || !this.hasMore || this.isLoadingMore) return;
+    this.isLoadingMore = true;
+    this.loadMoreError = '';
+    const page = this.loadedPages + 1;
+
+    this.listRequest = this.jobScoreService.getMatchingScores(this.selectedJobId, page, this.activeSearch).subscribe({
+      next: (res) => {
+        // someone added meanwhile pushes a row already shown onto this page
+        const shown = new Set(this.allCandidatesScores.map(c => c.candidate_id));
+        const rows = this.cleanRows(res.candidates || []).filter(c => !shown.has(c.candidate_id));
+        this.allCandidatesScores = [...this.allCandidatesScores, ...rows];
+        this.totalCandidates = res.total_candidates ?? this.totalCandidates;
+        this.hasMore = !!res.has_more;
+        this.loadedPages = page;
+        this.computeStats();
+        this.applyFilters();
+        this.isLoadingMore = false;
+      },
+      error: (err) => {
+        console.error('Error loading more candidates:', err);
+        this.loadMoreError = 'Could not load more candidates. Please try again.';
+        this.isLoadingMore = false;
+      }
+    });
+  }
+
+  private cleanRows(rows: any[]): any[] {
+    rows.forEach((c: any) => {
+      let locObj = c.preferred_location || c.current_location || '';
+      try {
+        if (typeof locObj === 'string' && locObj.includes('{"name":')) {
+          const parsed = JSON.parse(locObj.replace(/'/g, '"'));
+          if (Array.isArray(parsed)) {
+            locObj = parsed.map((loc: any) => loc.name || '').filter(Boolean).join(', ');
+          }
+        }
+      } catch (e) {}
+      c.preferred_location = locObj || '';
+    });
+    return rows;
   }
 
   retryLoadScores() {
@@ -228,8 +258,18 @@ export class JobMatchingScoreComponent implements OnInit {
     this.generatingIds.add(id);
     delete this.generateErrors[id];
 
-    this.jobScoreService.generateVector(id).subscribe({
-      next: () => this.loadScores(true),
+    const jobId = this.selectedJobId!;
+    this.jobScoreService.generateVector(id, jobId).subscribe({
+      next: (res) => {
+        this.generatingIds.delete(id);
+        const row = res.candidate;
+        if (!row || jobId !== this.selectedJobId) return; // the score is for the job asked about
+        this.allCandidatesScores = this.allCandidatesScores.map(
+          c => c.candidate_id === id ? this.cleanRows([row])[0] : c
+        );
+        this.computeStats();
+        this.applyFilters();
+      },
       error: (err) => {
         const error = err?.error?.error;
         this.generateErrors[id] = (typeof error === 'string' ? error : error?.message)
@@ -266,71 +306,32 @@ export class JobMatchingScoreComponent implements OnInit {
       clearTimeout(this.searchTimeout);
     }
     this.searchTimeout = setTimeout(() => {
-      this.applyFilters();
+      if (this.searchQuery.trim() !== this.activeSearch) this.loadScores(true);
     }, 300);
   }
 
   toggleScoreSort(): void {
-    this.scoreSortOrder = this.scoreSortOrder === 'desc' ? 'asc' : 'desc';
+    const next = { latest: 'desc', desc: 'asc', asc: 'latest' } as const;
+    this.sortOrder = next[this.sortOrder];
     this.applyFilters();
   }
 
-  applyFilters() {
-    const q = this.searchQuery.toLowerCase().trim();
-    if (!q) {
-      this.candidatesScores = [...this.allCandidatesScores];
-      this.needsInfoCandidates = [...this.allNeedsInfoCandidates];
-    } else {
-      this.candidatesScores = this.allCandidatesScores.filter(c => {
-        const name = (c.name || '').toLowerCase();
-        const email = (c.email || '').toLowerCase();
-        const phone = (c.phone_number || '').toLowerCase();
-        return name.includes(q) || email.includes(q) || phone.includes(q);
-      });
-      this.needsInfoCandidates = this.allNeedsInfoCandidates.filter(c => {
-        const name = (c.name || '').toLowerCase();
-        const email = (c.email || '').toLowerCase();
-        const phone = (c.phone_number || '').toLowerCase();
-        return name.includes(q) || email.includes(q) || phone.includes(q);
-      });
-    }
+  get sortLabel(): string {
+    return { latest: 'Latest added', desc: 'Score: High to Low', asc: 'Score: Low to High' }[this.sortOrder];
+  }
 
-    // Sort by match score (high to low vs low to high)
+  // Orders what is loaded
+  applyFilters() {
+    this.candidatesScores = [...this.allCandidatesScores];
+    if (this.sortOrder === 'latest') return;
     this.candidatesScores.sort((a, b) => {
       if (a.score_pending || b.score_pending) {
         return Number(!!a.score_pending) - Number(!!b.score_pending); // unscored stay last
       }
       const scoreA = Number(a.score) || 0;
       const scoreB = Number(b.score) || 0;
-      return this.scoreSortOrder === 'desc' ? scoreB - scoreA : scoreA - scoreB;
+      return this.sortOrder === 'desc' ? scoreB - scoreA : scoreA - scoreB;
     });
-    
-    this.displayTotalPages = Math.ceil(this.candidatesScores.length / this.pageSize) || 1;
-    this.goToPage(1);
-  }
-
-  goToPage(page: number) {
-    if (page < 1 || page > this.displayTotalPages) return;
-    this.displayPage = page;
-    const startIndex = (page - 1) * this.pageSize;
-    this.paginatedCandidates = this.candidatesScores.slice(startIndex, startIndex + this.pageSize);
-  }
-
-  getPageNumbers(): number[] {
-    const pages = [];
-    const maxVisible = 5;
-    let start = Math.max(1, this.displayPage - Math.floor(maxVisible / 2));
-    let end = start + maxVisible - 1;
-
-    if (end > this.displayTotalPages) {
-      end = this.displayTotalPages;
-      start = Math.max(1, end - maxVisible + 1);
-    }
-
-    for (let i = start; i <= end; i++) {
-      pages.push(i);
-    }
-    return pages;
   }
 
   // --- UI Helpers ---
@@ -503,26 +504,6 @@ export class JobMatchingScoreComponent implements OnInit {
       return { label: '📄 Resume Analyzed', cssClass: 'tag-resume' };
     }
     return { label: '📊 Profile Data', cssClass: 'tag-profile' };
-  }
-
-  navigateToCandidate(candidate: any): void {
-    const searchVal = candidate.email || candidate.name || '';
-    this.router.navigate(['/recruiter-workflow-candidate'], {
-      queryParams: { search: searchVal }
-    });
-  }
-
-  getMissingFieldsText(fields: string[]): string {
-    if (!fields || fields.length === 0) return '';
-    return fields.map(f => {
-      switch (f) {
-        case 'skills': return 'Skills';
-        case 'experience': return 'Experience';
-        case 'location': return 'Location';
-        case 'education': return 'Education';
-        default: return f;
-      }
-    }).join(', ');
   }
 
   togglePipelinePopover(candidateId: number | undefined, event?: Event): void {
