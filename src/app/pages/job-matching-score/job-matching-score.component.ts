@@ -36,7 +36,7 @@ export class JobMatchingScoreComponent implements OnInit {
   private topRequest?: Subscription;
 
   // Best 100
-  view: 'top' | 'all' = 'all';
+  view: 'top' | 'all' | 'needs' = 'all';
   topAvailable = true;
   pendingCount = 0;
   shownCount = 30; // rows of the best 100 on screen
@@ -222,11 +222,13 @@ export class JobMatchingScoreComponent implements OnInit {
   loadScores(searching = false) {
     if (!this.selectedJobId) return;
     this.startLoad(!searching);
-    if (this.view === 'top') this.sortOrder = 'latest';
-    this.view = 'all';
+    if (this.view === 'top') {
+      this.sortOrder = 'latest';
+      this.view = 'all';
+    }
     const search = this.searchQuery.trim();
 
-    this.listRequest = this.jobScoreService.getMatchingScores(this.selectedJobId, 1, search).subscribe({
+    this.listRequest = this.jobScoreService.getMatchingScores(this.selectedJobId, 1, search, ...this.needsOnly()).subscribe({
       next: (res: any) => {
         const data = res.results || res;
         this.allCandidatesScores = this.cleanRows(Array.isArray(data) ? data : (data.candidates || []));
@@ -356,6 +358,16 @@ export class JobMatchingScoreComponent implements OnInit {
   }
 
   showAll() {
+    this.showLatest('all');
+  }
+
+  showNeedsInfo() {
+    this.showLatest('needs');
+  }
+
+  private showLatest(view: 'all' | 'needs') {
+    if (this.view === 'top') this.sortOrder = 'latest';
+    this.view = view;
     this.searchQuery = '';
     this.searchedFromTop = false;
     this.loadScores();
@@ -379,7 +391,8 @@ export class JobMatchingScoreComponent implements OnInit {
     this.loadMoreError = '';
     const page = this.loadedPages + 1;
 
-    this.listRequest = this.jobScoreService.getMatchingScores(this.selectedJobId, page, this.activeSearch).subscribe({
+    this.listRequest = this.jobScoreService.getMatchingScores(
+      this.selectedJobId, page, this.activeSearch, ...this.needsOnly()).subscribe({
       next: (res) => {
         // someone added meanwhile pushes a row already shown onto this page
         const shown = new Set(this.allCandidatesScores.map(c => this.rowKey(c)));
@@ -519,6 +532,16 @@ export class JobMatchingScoreComponent implements OnInit {
   // The service's last argument, given only for someone in Needs info
   private kindOf(row: any): ['intake'] | [] {
     return row.needs_info ? ['intake'] : [];
+  }
+
+  // The service's last argument, given only on the Needs info tab
+  private needsOnly(): [true] | [] {
+    return this.view === 'needs' ? [true] : [];
+  }
+
+  // Details are about to change on the candidate page, so the kept ranking is stale
+  forgetRanking(): void {
+    if (this.selectedJobId) sessionStorage.removeItem(this.rankingKey(this.selectedJobId));
   }
 
   missingText(row: any): string {

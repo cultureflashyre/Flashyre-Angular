@@ -138,6 +138,8 @@
                   [disabled]="!topAvailable" (click)="loadTop()">Best 100</button>
           <button type="button" [class.on]="view === 'all'" [attr.aria-pressed]="view === 'all'"
                   (click)="showAll()">All candidates</button>
+          <button type="button" [class.on]="view === 'needs'" [attr.aria-pressed]="view === 'needs'"
+                  (click)="showNeedsInfo()">Needs info<span *ngIf="needsInfoCount"> ({{ needsInfoCount }})</span></button>
         </div>
         <button type="button" class="refresh-btn" *ngIf="view === 'top'" (click)="loadTop(true)">Refresh ranking</button>
       </div>
@@ -162,7 +164,7 @@
           <div class="card-head">
             <div class="card-title-area">
               <h3 class="card-title">Ranked Candidates</h3>
-              <p class="card-subtitle">{{ view === 'top' ? 'Best matches first' : 'Latest added first, each with its AI match score' }}</p>
+              <p class="card-subtitle">{{ view === 'top' ? 'Best matches first' : view === 'needs' ? 'Latest added first. Add the missing details for a full score.' : 'Latest added first, each with its AI match score' }}</p>
             </div>
             <div class="toolbar">
               <div class="search">
@@ -183,7 +185,7 @@
 
           <div class="results-bar">
             <div class="results-text">Showing <strong>{{ visibleCandidates.length }}</strong> of <strong>{{ view === 'top' ? candidatesScores.length : totalCandidates }}</strong> candidates<span *ngIf="activeSearch"> matching “{{ activeSearch }}”</span></div>
-            <div class="list-note" *ngIf="view === 'all' && hasMore">Sorting and counts cover the candidates loaded so far.</div>
+            <div class="list-note" *ngIf="view !== 'top' && hasMore">Sorting and counts cover the candidates loaded so far.</div>
           </div>
 
           <ng-container *ngIf="candidatesScores.length > 0; else noMatches">
@@ -192,7 +194,7 @@
                 <thead>
                   <tr>
                     <th class="col-cand">Candidate</th>
-                    <th class="col-pipeline">Pipeline</th>
+                    <th class="col-pipeline">{{ view === 'needs' ? 'Missing' : 'Pipeline' }}</th>
                     <th class="col-role">Role & Experience</th>
                     <th class="col-loc">Location</th>
                     <th class="col-skill">Skill Match</th>
@@ -218,14 +220,19 @@
                           </span>
                           <ng-container *ngIf="candidate.needs_info">
                             <span class="needs-info-tag">Needs info</span>
-                            <div class="missing-fields" *ngIf="candidate.missing_fields?.length">Missing: {{ missingText(candidate) }}</div>
+                            <div class="missing-fields" *ngIf="view !== 'needs'">
+                              <ng-container *ngTemplateOutlet="missingInfo; context: { row: candidate, prefix: 'Missing: ' }"></ng-container>
+                            </div>
                           </ng-container>
                         </div>
                       </div>
                     </td>
 
                     <!-- Pipeline -->
-                    <td data-label="Pipeline" class="col-pipeline-cell">
+                    <td data-label="Missing" class="col-pipeline-cell missing-fields" *ngIf="view === 'needs'">
+                      <ng-container *ngTemplateOutlet="missingInfo; context: { row: candidate, prefix: '' }"></ng-container>
+                    </td>
+                    <td data-label="Pipeline" class="col-pipeline-cell" *ngIf="view !== 'needs'">
                       <!-- Case A: Active Lead Pipeline or Placed Hired -->
                       <ng-container *ngIf="candidate.lead_pipeline as lead; else noLeadPipeline">
                         <!-- A1: Hired -->
@@ -494,6 +501,16 @@
           </ng-container>
 
           <!-- No Matches (from search) -->
+          <ng-template #missingInfo let-row="row" let-prefix="prefix">
+            <div *ngIf="row.missing_fields?.length">{{ prefix }}{{ missingText(row) }}</div>
+            <a *ngIf="row.can_complete; else addedBy" class="add-details-btn" routerLink="/recruiter-workflow-candidate"
+               [queryParams]="{ tab: 'needs_info', person: 'intake:' + row.candidate_id, card: 'sidebar' }"
+               [attr.aria-label]="'Add details for ' + (row.name || 'this person')" (click)="forgetRanking()">Add details</a>
+            <ng-template #addedBy>
+              <div class="added-by">{{ row.recruiter_name && row.recruiter_name !== 'N/A' ? 'Added by ' + row.recruiter_name : 'No Recruiter assigned' }}</div>
+            </ng-template>
+          </ng-template>
+
           <ng-template #noMatches>
             <div class="empty">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
@@ -511,7 +528,10 @@
           <p>Add skills to this requirement to see matching scores. <a routerLink="/recruiter-workflow-requirement">Go to Requirements</a></p>
         </div>
 
-        <div *ngIf="!needsSkills && !activeSearch && allCandidatesScores.length === 0" class="empty">
+        <div *ngIf="view === 'needs' && !activeSearch && allCandidatesScores.length === 0" class="empty">
+          <h3>No one is in Needs info.</h3>
+        </div>
+        <div *ngIf="view !== 'needs' && !needsSkills && !activeSearch && allCandidatesScores.length === 0" class="empty">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
           <h3>No Matches Found</h3>
           <p>We couldn't find any candidates that match this requirement.</p>

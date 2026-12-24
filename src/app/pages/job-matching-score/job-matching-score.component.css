@@ -1470,3 +1470,18 @@
   color: #475569;
   font-size: 18px;
 }
+.add-details-btn {
+  display: inline-block;
+  margin-top: 4px;
+  padding: 4px 10px;
+  border: 1px solid #2563eb;
+  border-radius: 6px;
+  color: #1d4ed8;
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.added-by {
+  color: #475569;
+  font-size: 11px;
+}

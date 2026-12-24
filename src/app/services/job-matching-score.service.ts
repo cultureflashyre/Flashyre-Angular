@@ -45,6 +45,7 @@ export interface ScoredCandidate {
     kind?: RowKind;
     needs_info?: boolean;
     missing_fields?: string[];
+    can_complete?: boolean; // the signed-in Recruiter may add the missing details
     lead_pipeline: PipelineInfo | null;
     active_applications: PipelineInfo[];
     placement_status: string | null;
@@ -103,12 +104,12 @@ export class JobMatchingScoreService {
 
     constructor(private http: HttpClient) { }
 
-    getMatchingScores(jobId: number, page: number = 1, search: string = ''): Observable<JobMatchingResponse> {
+    getMatchingScores(jobId: number, page: number = 1, search: string = '', needsInfo = false): Observable<JobMatchingResponse> {
         let url = `${this.apiUrl}api/job-matching-score/?requirement_id=${jobId}&page=${page}`;
         if (search) {
             url += `&search=${encodeURIComponent(search)}`;
         }
-        return this.http.get<JobMatchingResponse>(url);
+        return this.http.get<JobMatchingResponse>(needsInfo ? `${url}&needs_info=1` : url);
     }
 
     getTopMatches(jobId: number): Observable<TopMatchesResponse> {

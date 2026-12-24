@@ -5,7 +5,7 @@ import { AdbRequirementService } from '../../services/adb-requirement.service';
 import { RecruiterWorkflowCandidateService } from '../../services/recruiter-workflow-candidate.service';
 import { ApprovalNotificationService } from '../../services/approval-notification.service';
 import { of, Subject, throwError } from 'rxjs';
-import { provideRouter } from '@angular/router';
+import { Router, provideRouter } from '@angular/router';
 import { By } from '@angular/platform-browser';
 
 describe('JobMatchingScoreComponent - Enterprise Test Matrix (60+ Scenarios)', () => {
@@ -1035,6 +1035,61 @@ describe('JobMatchingScoreComponent - Enterprise Test Matrix (60+ Scenarios)', (
       expect(fixture.nativeElement.querySelectorAll('.table-wrapper tbody tr').length).toBe(2);
       component.openProfileModal(component.visibleCandidates[1]);
       expect(mockJobScoreService.getCandidateDetails).toHaveBeenCalledWith(1, 'intake');
+    });
+
+    const tab = (): HTMLButtonElement => Array.from<HTMLButtonElement>(fixture.nativeElement.querySelectorAll('.view-switch button'))
+      .find(b => b.textContent!.trim().startsWith('Needs info'))!;
+    const addDetails = (): HTMLAnchorElement => fixture.nativeElement.querySelector('.add-details-btn');
+
+    function openNeedsInfo(rows: any[], extra: any = {}): void {
+      open(page([row(2)], { needs_info_count: rows.length }));
+      mockJobScoreService.getMatchingScores.and.returnValue(page(rows, { needs_info_count: rows.length, total_candidates: rows.length, ...extra }));
+      tab().click();
+      fixture.detectChanges();
+    }
+
+    it('has a Needs info tab with a count, listing only those people with what is missing', () => {
+      openNeedsInfo([waiting({ can_complete: true })]);
+      expect(tab().textContent).toContain('Needs info (1)');
+      expect(tab().getAttribute('aria-pressed')).toBe('true');
+      expect(mockJobScoreService.getMatchingScores).toHaveBeenCalledWith(10, 1, '', true);
+      expect(fixture.nativeElement.querySelector('th.col-pipeline').textContent).toContain('Missing');
+      expect(text()).toContain('Last name, Phone');
+    });
+
+    it('sends the Recruiter who added them to the candidate page to add the details', () => {
+      sessionStorage.setItem('jobMatching.best.10', 'old');
+      openNeedsInfo([waiting({ can_complete: true })]);
+      const link = new URL(addDetails().getAttribute('href')!, 'http://x');
+      expect(link.pathname).toBe('/recruiter-workflow-candidate');
+      expect(link.searchParams.get('tab')).toBe('needs_info');
+      expect(link.searchParams.get('person')).toBe('intake:1');
+      expect(link.searchParams.get('card')).toBe('sidebar');
+      spyOn(TestBed.inject(Router), 'navigateByUrl').and.resolveTo(true);
+      addDetails().click();
+      expect(sessionStorage.getItem('jobMatching.best.10')).toBeNull(); // ranked again on return
+    });
+
+    it('names who added them instead, for anyone else', () => {
+      openNeedsInfo([waiting({ can_complete: false, recruiter_name: 'Omar K' })]);
+      expect(addDetails()).toBeNull();
+      expect(text()).toContain('Added by Omar K');
+    });
+
+    it('searches and loads more inside the Needs info tab', fakeAsync(() => {
+      openNeedsInfo([waiting()], { has_more: true });
+      more().click();
+      expect(mockJobScoreService.getMatchingScores).toHaveBeenCalledWith(10, 2, '', true);
+      component.searchQuery = 'ravi';
+      component.onSearchChange();
+      tick(300);
+      expect(mockJobScoreService.getMatchingScores).toHaveBeenCalledWith(10, 1, 'ravi', true);
+      expect(component.view).toBe('needs');
+    }));
+
+    it('says so when nobody is in Needs info', () => {
+      openNeedsInfo([]);
+      expect(text()).toContain('No one is in Needs info.');
     });
   });
 
