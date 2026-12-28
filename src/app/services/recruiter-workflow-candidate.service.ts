@@ -39,6 +39,7 @@ export interface Candidate {
   total_experience: number;
   relevant_experience: number;
   current_ctc: string;
+  current_ctc_range?: string | null; // the choice made on an application form
   expected_ctc_min: number;
   expected_ctc_max: number;
   notice_period: string;
@@ -135,6 +136,7 @@ export interface SourcedData {
   current_location?: string;
   preferred_location?: any;
   current_ctc?: string;
+  current_ctc_range?: string | null; // the choice made on an application form
   total_experience?: number;
   relevant_experience?: number;
   source?: string;
@@ -198,6 +200,7 @@ export interface IntakePerson {
   total_experience?: number;
   relevant_experience?: number;
   current_ctc?: string | null;
+  current_ctc_range?: string | null; // the choice made on an application form
   notice_period?: string | null;
   preferred_location?: any;
   current_location?: string | null;

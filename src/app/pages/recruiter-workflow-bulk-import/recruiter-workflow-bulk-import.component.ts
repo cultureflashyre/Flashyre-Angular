@@ -38,6 +38,7 @@ import { finalize, debounceTime } from 'rxjs/operators';
 
 import { NotificationBellComponent } from '../../components/notification-bell/notification-bell.component';
 import { tokenStore } from '../../utils/token-store';
+import { saveDownload } from '../../utils/save-download';
 
 @Component({
   standalone: true,
@@ -391,6 +392,7 @@ export class RecruiterWorkflowBulkImportComponent implements OnInit, OnDestroy {
     this.stopPolling();
     this.stopResumePolling();
     this.stopPreviewPolls();
+    this.stopPreparingWatch();
     if (this.approvalNotificationSub) {
       this.approvalNotificationSub.unsubscribe();
       this.approvalNotificationSub = null;
@@ -1771,13 +1773,18 @@ export class RecruiterWorkflowBulkImportComponent implements OnInit, OnDestroy {
       .pipe(finalize(() => { this.isGeneratingReport = false; }))
       .subscribe({
         next: async (res: HttpResponse<Blob>) => {
-          // If status is 202, backend requires Super Admin approval (> threshold candidates)
+          // 202: either sent for approval, or large enough to be prepared in the background
           if (res.status === 202) {
             try {
               let resJson: any = null;
               if (res.body) {
                 const text = await res.body.text();
                 resJson = JSON.parse(text);
+              }
+              if (resJson?.preparing) {
+                this.approvalNotificationService.trackExport(resJson.request_id);
+                this.reportSuccessMsg = resJson.message;
+                return;
               }
               this.lastApprovalCandidateCount = resJson?.candidate_count || 0;
               this.lastApprovalThreshold = resJson?.threshold || 50;
@@ -1844,7 +1851,11 @@ export class RecruiterWorkflowBulkImportComponent implements OnInit, OnDestroy {
             }
           }
           console.error('Failed to generate report:', err);
-          this.reportErrorMsg = err.error?.error || 'Failed to generate report. Please verify date parameters and try again.';
+          let reason = err.error?.error;
+          if (err.error instanceof Blob) {  // the request asks for a file, so a refusal is one too
+            try { reason = JSON.parse(await err.error.text()).error; } catch { /* not JSON */ }
+          }
+          this.reportErrorMsg = reason || 'Failed to generate report. Please verify date parameters and try again.';
         }
       });
   }
@@ -1870,6 +1881,7 @@ export class RecruiterWorkflowBulkImportComponent implements OnInit, OnDestroy {
         next: (res) => {
           this.approvalRequests = res.results || [];
           this.approvalTotalCount = res.count || 0;
+          this.watchPreparing(this.approvalRequests, () => this.loadApprovalRequests(this.approvalPage));
         },
         error: (err) => console.error('Failed to load approval requests:', err)
       });
@@ -1886,7 +1898,10 @@ export class RecruiterWorkflowBulkImportComponent implements OnInit, OnDestroy {
       .pipe(finalize(() => { this.isActingOnApproval = false; }))
       .subscribe({
         next: (res: any) => {
-          this.alertMessage = `Report request approved successfully. Fresh report generated with ${res.candidate_count || reqItem.candidate_count} candidates.`;
+          const count = res.candidate_count || reqItem.candidate_count;
+          this.alertMessage = res.status === 'PREPARING'
+            ? `Report request approved. The report of ${count} candidates is being prepared.`
+            : `Report request approved successfully. Fresh report generated with ${count} candidates.`;
           this.showAlert = true;
           this.loadApprovalRequests(this.approvalPage);
           this.loadPendingCount();
@@ -1924,9 +1939,27 @@ export class RecruiterWorkflowBulkImportComponent implements OnInit, OnDestroy {
       .subscribe({
         next: (res) => {
           this.myApprovalRequests = res || [];
+          this.watchPreparing(this.myApprovalRequests, () => this.loadMyApprovalRequests());
         },
         error: (err) => console.warn('Could not load my approval requests:', err)
       });
+  }
+
+  private preparingTimer: ReturnType<typeof setTimeout> | null = null;
+
+  /** Looks again shortly while a listed report is still being built. */
+  private watchPreparing(list: ReportApprovalRequest[], again: () => void): void {
+    this.stopPreparingWatch();
+    if (list.some(r => r.status === 'PREPARING')) {
+      this.preparingTimer = setTimeout(again, 5000);
+    }
+  }
+
+  private stopPreparingWatch(): void {
+    if (this.preparingTimer) {
+      clearTimeout(this.preparingTimer);
+      this.preparingTimer = null;
+    }
   }
 
   downloadApprovedReportFile(reqItem: ReportApprovalRequest): void {
@@ -1934,15 +1967,7 @@ export class RecruiterWorkflowBulkImportComponent implements OnInit, OnDestroy {
       .subscribe({
         next: (blob: Blob) => {
           const ext = reqItem.report_params?.format === 'csv' ? 'csv' : 'xlsx';
-          const filename = `Candidate_Report_${reqItem.id.substring(0, 8)}.${ext}`;
-          const url = window.URL.createObjectURL(blob);
-          const a = document.createElement('a');
-          a.href = url;
-          a.download = filename;
-          document.body.appendChild(a);
-          a.click();
-          document.body.removeChild(a);
-          window.URL.revokeObjectURL(url);
+          saveDownload(blob, `Candidate_Report_${reqItem.id.substring(0, 8)}.${ext}`);
         },
         error: (err) => {
           this.alertMessage = 'Failed to download approved report.';

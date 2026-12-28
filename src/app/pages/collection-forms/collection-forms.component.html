@@ -36,7 +36,7 @@
       </div>
       <div>
         <div class="stat-label">Total Forms</div>
-        <div class="stat-value" id="stat-total">{{ forms.length }}</div>
+        <div class="stat-value" id="stat-total">{{ loadError ? '–' : forms.length }}</div>
       </div>
     </div>
     <div class="stat">
@@ -45,7 +45,7 @@
       </div>
       <div>
         <div class="stat-label">Active Now</div>
-        <div class="stat-value" id="stat-active">{{ activeFormsCount }}</div>
+        <div class="stat-value" id="stat-active">{{ loadError ? '–' : activeFormsCount }}</div>
       </div>
     </div>
     <div class="stat">
@@ -54,7 +54,7 @@
       </div>
       <div>
         <div class="stat-label">Submissions</div>
-        <div class="stat-value" id="stat-subs">{{ totalSubmissionsCount }}</div>
+        <div class="stat-value" id="stat-subs">{{ loadError ? '–' : totalSubmissionsCount }}</div>
       </div>
     </div>
   </div>
@@ -79,10 +79,21 @@
     </div>
   </div>
 
+  <div class="error-banner" role="alert" *ngIf="actionError">
+    <span>{{ actionError }}</span>
+    <button type="button" (click)="actionError = ''" aria-label="Dismiss">×</button>
+  </div>
+
   <div id="forms-container">
+
+    <div class="state-box" role="alert" *ngIf="loadError && !isLoading">
+      <div class="state-title">Forms not loaded</div>
+      <p class="state-desc">{{ loadError }}</p>
+      <button type="button" class="btn-primary" (click)="loadForms()" style="margin:0 auto;">Try again</button>
+    </div>
     
     <!-- Empty State -->
-    <div class="state-box" *ngIf="!isLoading && forms.length === 0">
+    <div class="state-box" *ngIf="!isLoading && !loadError && forms.length === 0">
       <div class="state-icon">📝</div>
       <div class="state-title">No forms yet</div>
       <p class="state-desc">Create your first collection form to start gathering candidate applications.</p>
@@ -112,8 +123,8 @@
       
       <div class="form-card" *ngFor="let form of filteredForms" [ngClass]="'status-' + getFormStatus(form)">
         <div class="card-top">
-          <div class="card-logo" [style.backgroundImage]="form.logo_url ? 'url(' + form.logo_url + ')' : 'none'">
-            <span *ngIf="!form.logo_url">🏢</span>
+          <div class="card-logo">
+            <span aria-hidden="true">🏢</span>
           </div>
           <div class="card-identity">
             <div class="card-title" [title]="form.title">{{ form.title }}</div>
@@ -186,7 +197,7 @@
               </svg>
             </button>
             <label class="toggle" title="Toggle active">
-              <input type="checkbox" class="toggle-chk" [checked]="form.is_active" [disabled]="togglingFormId === form.unique_id" (change)="toggleActive(form)">
+              <input type="checkbox" class="toggle-chk" [checked]="form.is_active" [disabled]="togglingFormId === form.unique_id" (change)="toggleActive(form, $event)" [attr.aria-label]="'Accept applications for ' + form.title">
               <div class="toggle-track"><div class="toggle-thumb"></div></div>
             </label>
           </div>
@@ -209,13 +220,13 @@
 
 <!-- ═══ CREATE MODAL ═══ -->
 <div class="modal-backdrop" *ngIf="showCreateModal">
-  <div class="modal">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="dlg-create">
     <div class="modal-header">
       <div>
-        <div class="modal-title">New Collection Form</div>
+        <div class="modal-title" id="dlg-create">New Collection Form</div>
         <div class="modal-subtitle">Set up a public link candidates can fill out</div>
       </div>
-      <button class="modal-close" (click)="closeCreateModal()">×</button>
+      <button class="modal-close" aria-label="Close" (click)="closeCreateModal()">×</button>
     </div>
     
     <form [formGroup]="createFormGroup" (ngSubmit)="onSubmit()" style="display: flex; flex-direction: column; flex: 1; overflow: hidden;">
@@ -241,12 +252,6 @@
               <input id="company-name-input" type="text" formControlName="company_name" class="form-input" [class.is-invalid]="isFieldInvalid('company_name')" placeholder="e.g. Flashyre">
               <div class="field-error-message" *ngIf="isFieldInvalid('company_name')">{{ getFieldError('company_name') }}</div>
             </div>
-          </div>
-          <div class="form-group">
-            <label class="form-label" for="logo-url-input">Company logo URL</label>
-            <input id="logo-url-input" type="text" formControlName="logo_url" class="form-input" [class.is-invalid]="isFieldInvalid('logo_url')" placeholder="https://example.com/logo.png">
-            <div class="field-error-message" *ngIf="isFieldInvalid('logo_url')">{{ getFieldError('logo_url') }}</div>
-            <p class="form-hint" *ngIf="!isFieldInvalid('logo_url')">Leave blank to use the default icon.</p>
           </div>
         </div>
 
@@ -319,6 +324,7 @@
         </div>
 
       </div>
+      <p class="modal-error" role="alert" *ngIf="createError">{{ createError }}</p>
       <div class="modal-footer">
         <button type="button" class="btn-secondary" (click)="closeCreateModal()" [disabled]="isSubmitting">Cancel</button>
         <button type="submit" class="btn-primary" [disabled]="createFormGroup.invalid || isSubmitting || submitCooldown">
@@ -331,13 +337,13 @@
 
 <!-- ═══ QR MODAL ═══ -->
 <div class="modal-backdrop" *ngIf="showQRModal">
-  <div class="modal modal-sm">
+  <div class="modal modal-sm" role="dialog" aria-modal="true" aria-labelledby="dlg-qr">
     <div class="modal-header">
       <div>
-        <div class="modal-title">Share via QR</div>
+        <div class="modal-title" id="dlg-qr">Share via QR</div>
         <div class="modal-subtitle">Candidates scan to open on mobile</div>
       </div>
-      <button class="modal-close" (click)="closeQRModal()">×</button>
+      <button class="modal-close" aria-label="Close" (click)="closeQRModal()">×</button>
     </div>
     <div class="qr-body">
       <div class="qr-form-name">{{ selectedFormForQR?.title }}</div>
@@ -361,15 +367,16 @@
 
 <!-- ═══ DELETE MODAL ═══ -->
 <div class="modal-backdrop" *ngIf="showDeleteModal">
-  <div class="modal modal-sm">
+  <div class="modal modal-sm" role="dialog" aria-modal="true" aria-labelledby="dlg-delete">
     <div class="modal-header" style="border-bottom:none; padding-bottom:0;">
       <div></div>
-      <button class="modal-close" (click)="closeDeleteModal()">×</button>
+      <button class="modal-close" aria-label="Close" (click)="closeDeleteModal()">×</button>
     </div>
     <div class="delete-body">
       <div class="delete-icon">⚠️</div>
-      <div class="delete-title">Delete this form?</div>
-      <p class="delete-desc"><strong>{{ formToDelete?.title }}</strong> will be permanently removed. The public link stops working immediately. Existing candidate records are not affected.</p>
+      <div class="delete-title" id="dlg-delete">Delete this form?</div>
+      <p class="delete-desc"><strong>{{ formToDelete?.title }}</strong> will be permanently removed. The public link stops working immediately. Forms that have applications cannot be deleted.</p>
+      <p class="modal-error" role="alert" *ngIf="deleteError">{{ deleteError }}</p>
     </div>
     <div class="modal-footer" style="justify-content:center; gap:12px;">
       <button class="btn-secondary" (click)="closeDeleteModal()" [disabled]="isDeleting">Keep it</button>
@@ -381,13 +388,13 @@
 </div>
 <!-- --- PREVIEW MODAL --- -->
 <div class="modal-backdrop" *ngIf="showPreviewModal">
-  <div class="modal modal-sm">
+  <div class="modal modal-sm" role="dialog" aria-modal="true" aria-labelledby="dlg-preview">
     <div class="modal-header">
       <div>
-        <div class="modal-title">{{ previewTemplateName }} Template Preview</div>
+        <div class="modal-title" id="dlg-preview">{{ previewTemplateName }} Template Preview</div>
         <div class="modal-subtitle">Fields included in this application template</div>
       </div>
-      <button class="modal-close" (click)="closePreviewModal()">×</button>
+      <button class="modal-close" aria-label="Close" (click)="closePreviewModal()">×</button>
     </div>
     <div class="modal-body" style="padding-top: 10px;">
       <div class="preview-field-list">

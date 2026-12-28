@@ -135,9 +135,11 @@ export interface ReportApprovalRequest {
   requested_by_id: string;
   requested_by_name: string;
   requested_by_initials: string;
-  status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'EXPIRED';
+  status: 'PENDING' | 'PREPARING' | 'APPROVED' | 'FAILED' | 'REJECTED' | 'EXPIRED';
   candidate_count: number;
   report_params: ReportGenerateRequest;
+  batch_name?: string | null;
+  rows_done?: number | null;
   reviewed_by_name: string | null;
   reviewed_at: string | null;
   report_file_url: string | null;
@@ -147,6 +149,15 @@ export interface ReportApprovalRequest {
   updated_at: string;
 }
 
+
+export interface ReportAlert {
+  id: string;
+  name: string;
+  email: string;
+  phone: string | null;
+  candidate_count: number;
+  created_at: string;
+}
 
 export interface UnmatchedResumeItem {
   id: number;
@@ -587,6 +598,11 @@ export class RecruiterWorkflowBulkImportService {
    */
   rejectReportRequest(requestId: string): Observable<any> {
     return this.http.post(`${this.baseUrl}report/approval-requests/${requestId}/reject/`, {});
+  }
+
+  /** Super Admin: Recruiters whose small downloads added up past the approval limit. */
+  getReportAlerts(): Observable<ReportAlert[]> {
+    return this.http.get<ReportAlert[]>(`${this.baseUrl}report/alerts/`);
   }
 
   /**

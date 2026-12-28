@@ -4,6 +4,7 @@ import { Router } from '@angular/router';
 import { Subscription } from 'rxjs';
 import { ApprovalNotificationService } from '../../services/approval-notification.service';
 import { CandidateExport } from '../../services/super-admin.service';
+import { ReportAlert } from '../../services/recruiter-workflow-bulk-import.service';
 
 @Component({
   selector: 'app-notification-bell',
@@ -23,6 +24,7 @@ export class NotificationBellComponent implements OnInit, OnDestroy {
   pendingRequests: any[] = [];
   myApprovedRequests: any[] = [];
   myExports: CandidateExport[] = [];
+  reportAlerts: ReportAlert[] = [];
 
   private subs = new Subscription();
 
@@ -59,6 +61,10 @@ export class NotificationBellComponent implements OnInit, OnDestroy {
 
     this.subs.add(
       this.notificationService.myExports.subscribe(list => this.myExports = list || [])
+    );
+
+    this.subs.add(
+      this.notificationService.reportAlerts.subscribe(list => this.reportAlerts = list || [])
     );
 
     this.subs.add(

@@ -5,7 +5,17 @@ import { ActivatedRoute, RouterModule, RouterLink } from '@angular/router';
 import { CollectionFormService, PublicFormDetails } from '../../services/collection-form.service';
 import { apiErrorCode, apiErrorMessage } from '../../shared/api-error-message';
 import { CaptchaComponent } from '../../components/captcha/captcha.component';
-import { nameValidator, normalizeEmail, normalizeName, normalizePhone } from './field-normalizers';
+import {
+  COMPANY_CHARS, COMPANY_MAX_LENGTH, FIRST_GRADUATION_YEAR, UNIVERSITY_CHARS, UNIVERSITY_MAX_LENGTH,
+  graduationYearValidator, lastGraduationYear, nameValidator, normalizeEmail, normalizeName,
+  normalizePhone, textValidator
+} from './field-normalizers';
+
+const CLOSED_REASONS: Record<string, string> = {
+  closed: 'This form is no longer accepting applications.',
+  expired: 'This form has expired.',
+  full: 'This form has reached its maximum number of submissions.'
+};
 
 @Component({
   standalone: true,
@@ -30,6 +40,12 @@ export class PublicApplyComponent implements OnInit {
   selectedFile: File | null = null;
   fileError = '';
 
+  readonly ctcChoices = ['Fresher', '0 - 2 LPA', '2 - 5 LPA', '5 - 8 LPA', '8 - 12 LPA', '12+ LPA'];
+  readonly universityMax = UNIVERSITY_MAX_LENGTH;
+  readonly companyMax = COMPANY_MAX_LENGTH;
+  readonly firstYear = FIRST_GRADUATION_YEAR;
+  readonly lastYear = lastGraduationYear();
+
   private submittedSuccessfully = false;
 
   // Keep in sync with TIME_GATE_SECONDS in django adb_recruiter_candidate_form/bot_protection.py
@@ -53,16 +69,16 @@ export class PublicApplyComponent implements OnInit {
   }
 
   initForm(): void {
-    // Validations: Name (max 30 chars, letters only), Phone (10 digits only), Gender (Male/Female/Others)
+    // The server applies the same rules
     this.applyForm = this.fb.group({
       name: ['', [
         Validators.required,
-        nameValidator // enforces the 30 character limit on the normalized value
+        nameValidator // enforces the length limit on the normalized value
       ]],
-      email: ['', [Validators.required, Validators.email]],
+      email: ['', [Validators.required, Validators.pattern(/^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/)]],
       phone_number: ['', [
         Validators.required, 
-        Validators.pattern(/^\d{10}$/)
+        Validators.pattern(/^[6-9]\d{9}$/)
       ]],
       gender: [''],
       hp_ref_code: [''] // Honeypot field (hidden from view; non-semantic name to resist autofill)
@@ -96,25 +112,27 @@ export class PublicApplyComponent implements OnInit {
     this.isLoading = true;
     this.formService.getPublicFormDetails(this.formId).subscribe({
       next: (details) => {
-        this.formDetails = details;
         this.isLoading = false;
+        if (details.state && details.state !== 'open') {
+          this.errorMessage = CLOSED_REASONS[details.state];
+          return;
+        }
+        this.formDetails = details;
         
         // Add template-specific fields dynamically
         if (details.template_type === 'campus') {
           this.applyForm.addControl('latest_university', this.fb.control('', [
-            Validators.required, 
-            Validators.maxLength(30),
-            Validators.pattern(/^[a-zA-Z\s]+$/)
+            Validators.required,
+            textValidator(UNIVERSITY_CHARS, UNIVERSITY_MAX_LENGTH)
           ]));
           this.applyForm.addControl('year_of_graduation', this.fb.control('', [
-            Validators.required, 
-            Validators.pattern(/^[0-9]{4}$/)
+            Validators.required,
+            graduationYearValidator
           ]));
         } else if (details.template_type === 'experienced') {
           this.applyForm.addControl('latest_company', this.fb.control('', [
-            Validators.required, 
-            Validators.maxLength(100),
-            Validators.pattern(/^[\w\s&.,'-]+$/)
+            Validators.required,
+            textValidator(COMPANY_CHARS, COMPANY_MAX_LENGTH)
           ]));
           this.applyForm.addControl('current_ctc', this.fb.control('', [
             Validators.required
@@ -138,7 +156,11 @@ export class PublicApplyComponent implements OnInit {
       },
       error: (err) => {
         console.error('Failed to load form details', err);
-        this.errorMessage = apiErrorMessage(err, 'Form not found or no longer active.');
+        this.errorMessage = err.status === 0
+          ? 'We could not reach the server. Check your internet connection and reload the page.'
+          : apiErrorMessage(err, err.status === 404
+            ? 'Form not found or no longer active.'
+            : 'The form could not be loaded. Please reload the page in a moment.');
         this.isLoading = false;
       }
     });
@@ -336,7 +358,9 @@ export class PublicApplyComponent implements OnInit {
         if (err.status === 429) {
           const retryAfter = err.headers?.get('Retry-After') || err.headers?.get('X-Retry-After');
           const waitMinutes = retryAfter ? Math.ceil(parseInt(retryAfter, 10) / 60) : 5;
-          this.errorMessage = typeof err.error?.error === 'string' && err.error.error
+          // the new backend's message names the wait; an old one does not
+          this.errorMessage = (apiErrorCode(err) === 'THROTTLED' ? apiErrorMessage(err, '') : '')
+            || (typeof err.error?.error === 'string' && err.error.error)
             || `You've submitted too many applications. Please try again in ${waitMinutes} minute(s).`;
         } else {
           const fieldText = apiErrorCode(err) === 'VALIDATION_ERROR' ? this.serverErrorText(err.error.error.details) : '';
@@ -350,6 +374,11 @@ export class PublicApplyComponent implements OnInit {
         this.refreshFormToken();
       }
     });
+  }
+
+  invalid(name: string): boolean {
+    const control = this.applyForm.get(name);
+    return !!control && control.invalid && control.touched;
   }
 
   onCaptchaData(data: { captchaId: string; captchaAnswer: string }): void {

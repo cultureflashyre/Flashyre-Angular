@@ -97,7 +97,7 @@ export class PersonDetailCardComponent {
   readonly relevantExperience = computed(() => this.years(this.person()?.relevant_experience));
   readonly noticePeriod = computed(() => this.person()?.notice_period || '');
   readonly currentCtc = computed(() => {
-    const v = this.person()?.current_ctc;
+    const v = this.person()?.current_ctc_range || this.person()?.current_ctc;
     if (v === null || v === undefined || v === '') { return ''; }
     const s = String(v);
     return /lpa|fresher/i.test(s) ? s : s + ' LPA';

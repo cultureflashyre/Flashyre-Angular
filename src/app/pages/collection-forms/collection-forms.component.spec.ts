@@ -2,7 +2,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { CollectionFormsComponent } from './collection-forms.component';
 import { HttpClientTestingModule } from '@angular/common/http/testing';
 import { ReactiveFormsModule, FormBuilder } from '@angular/forms';
-import { Router } from '@angular/router';
+import { provideRouter, Router } from '@angular/router';
 import { of } from 'rxjs';
 import { CollectionFormService } from '../../services/collection-form.service';
 import { AdbRequirementService } from '../../services/adb-requirement.service';
@@ -18,7 +18,6 @@ describe('CollectionFormsComponent', () => {
   beforeEach(async () => {
     mockFormService = jasmine.createSpyObj('CollectionFormService', ['getForms', 'createForm', 'updateForm', 'deleteForm']);
     mockAdbService = jasmine.createSpyObj('AdbRequirementService', ['getRequirementPicker']);
-    mockRouter = jasmine.createSpyObj('Router', ['navigate']);
 
     mockFormService.getForms.and.returnValue(of([]));
     mockAdbService.getRequirementPicker.and.returnValue(of([]));
@@ -29,11 +28,13 @@ describe('CollectionFormsComponent', () => {
         FormBuilder,
         { provide: CollectionFormService, useValue: mockFormService },
         { provide: AdbRequirementService, useValue: mockAdbService },
-        { provide: Router, useValue: mockRouter }
+        provideRouter([])
       ],
       schemas: [NO_ERRORS_SCHEMA]
     }).compileComponents();
 
+    mockRouter = TestBed.inject(Router) as jasmine.SpyObj<Router>;
+    spyOn(mockRouter, 'navigate');
     fixture = TestBed.createComponent(CollectionFormsComponent);
     component = fixture.componentInstance;
     fixture.detectChanges();
@@ -105,11 +106,10 @@ describe('CollectionFormsComponent', () => {
       expect(titleControl.errors?.['pattern']).toBeTruthy();
     });
 
-    it('should reject XSS payloads in title like <script>', () => {
+    it('should take any character: the title is shown as text, never as markup', () => {
       const titleControl = component.createFormGroup.controls['title'];
-      titleControl.setValue('<script>alert(1)</script>');
-      expect(titleControl.valid).toBeFalse();
-      expect(titleControl.errors?.['pattern']).toBeTruthy();
+      titleControl.setValue('Dev [Remote] @ "Acme" 100% _ <b> 🚀');
+      expect(titleControl.valid).toBeTrue();
     });
 
     it('should reject titles exceeding 100 characters', () => {
@@ -143,15 +143,11 @@ describe('CollectionFormsComponent', () => {
       titleControl.setValue('');
       expect(component.getFieldError('title')).toBe('Form title is required.');
 
-      titleControl.setValue('<script>');
-      expect(component.getFieldError('title')).toBe('Form title contains invalid characters.');
+      titleControl.setValue('   ');
+      expect(component.getFieldError('title')).toBe('Form title is required.');
 
       titleControl.setValue('A'.repeat(101));
       expect(component.getFieldError('title')).toBe('Form title cannot exceed 100 characters.');
-
-      const logoControl = component.createFormGroup.controls['logo_url'];
-      logoControl.setValue('not-a-url');
-      expect(component.getFieldError('logo_url')).toBe('Please enter a valid URL starting with http:// or https://');
 
       const maxControl = component.createFormGroup.controls['max_submissions'];
       maxControl.setValue('0');

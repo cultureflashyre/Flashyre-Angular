@@ -17,6 +17,7 @@ describe('NotificationBellComponent', () => {
   let pendingRequests$: BehaviorSubject<any[]>;
   let myApprovedRequests$: BehaviorSubject<any[]>;
   let myExports$: BehaviorSubject<any[]>;
+  let reportAlerts$: BehaviorSubject<any[]>;
 
   beforeEach(async () => {
     pendingCount$ = new BehaviorSubject<number>(0);
@@ -26,6 +27,7 @@ describe('NotificationBellComponent', () => {
     pendingRequests$ = new BehaviorSubject<any[]>([]);
     myApprovedRequests$ = new BehaviorSubject<any[]>([]);
     myExports$ = new BehaviorSubject<any[]>([]);
+    reportAlerts$ = new BehaviorSubject<any[]>([]);
 
     mockNotificationService = {
       pendingCount: pendingCount$.asObservable(),
@@ -35,6 +37,7 @@ describe('NotificationBellComponent', () => {
       pendingRequests: pendingRequests$.asObservable(),
       myApprovedRequests: myApprovedRequests$.asObservable(),
       myExports: myExports$.asObservable(),
+      reportAlerts: reportAlerts$.asObservable(),
       downloadExport: jasmine.createSpy('downloadExport'),
       markNotificationsAsSeen: jasmine.createSpy('markNotificationsAsSeen').and.callFake(() => {
         unreadCount$.next(0);
@@ -157,5 +160,16 @@ describe('NotificationBellComponent', () => {
     expect(fixture.nativeElement.textContent).toContain('Candidate export ready');
     button.click();
     expect(mockNotificationService.downloadExport).toHaveBeenCalledWith('7');
+  });
+
+  it('tells a super admin who downloaded past the limit', () => {
+    component.isSuperUser = true;
+    component.isOpen = true;
+    reportAlerts$.next([{ id: '1', name: 'Rhea Sen', email: 'r@x.in', phone: '+919800000000', candidate_count: 61, created_at: new Date().toISOString() }]);
+    fixture.detectChanges();
+    const text = fixture.nativeElement.textContent;
+    for (const part of ['Rhea Sen', '61 candidates', 'r@x.in', '+919800000000']) {
+      expect(text).toContain(part);
+    }
   });
 });

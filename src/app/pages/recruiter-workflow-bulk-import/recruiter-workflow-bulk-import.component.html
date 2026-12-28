@@ -1183,7 +1183,7 @@
                         </button>
                         <span *ngIf="req.status === 'PENDING'" class="status-note pending">⏳ Awaiting Super Admin</span>
                         <span *ngIf="req.status === 'REJECTED'" class="status-note rejected">✕ Denied</span>
-                        <span *ngIf="req.status === 'EXPIRED'" class="status-note expired">⌛ Expired (24h)</span>
+                        <span *ngIf="req.status === 'EXPIRED'" class="status-note expired">⌛ Expired (7 days)</span>
                       </td>
                     </tr>
                   </tbody>
@@ -1277,7 +1277,8 @@
                       <span class="badge-count-lg">{{ req.candidate_count }}</span>
                     </td>
                     <td>
-                      <div class="date-range-cell">
+                      <div class="date-range-cell" *ngIf="req.batch_name">Import: {{ req.batch_name }}</div>
+                      <div class="date-range-cell" *ngIf="!req.batch_name">
                         {{ req.report_params?.date_from ? (req.report_params?.date_from | date:'mediumDate') : 'Beginning' }}
                         →
                         {{ req.report_params?.date_to ? (req.report_params?.date_to | date:'mediumDate') : 'Today' }}
@@ -1293,6 +1294,12 @@
                       <span class="status-pill status-{{ req.status.toLowerCase() }}">
                         {{ req.status }}
                       </span>
+                      <div class="time-sub" *ngIf="req.status === 'PREPARING'" data-note="report-progress">
+                        {{ req.rows_done || 0 }} of {{ req.candidate_count }} rows
+                        <div class="tbl-progress-bar">
+                          <div class="tbl-progress-fill" [style.width.%]="100 * (req.rows_done || 0) / req.candidate_count"></div>
+                        </div>
+                      </div>
                     </td>
                     <td>
                       <div *ngIf="req.reviewed_by_name" class="reviewer-badge-wrap">
@@ -1333,6 +1340,8 @@
                       <span *ngIf="req.status === 'REJECTED' || req.status === 'EXPIRED'" class="text-muted text-sm">
                         Completed
                       </span>
+                      <span *ngIf="req.status === 'PREPARING'" class="text-muted text-sm">Preparing…</span>
+                      <span *ngIf="req.status === 'FAILED'" class="text-muted text-sm">Could not be built</span>
                     </td>
                   </tr>
                 </tbody>
@@ -1389,7 +1398,8 @@
                       <span class="badge-count-pill">{{ req.candidate_count }}</span>
                     </td>
                     <td>
-                      <div class="date-range-cell">
+                      <div class="date-range-cell" *ngIf="req.batch_name">Import: {{ req.batch_name }}</div>
+                      <div class="date-range-cell" *ngIf="!req.batch_name">
                         {{ req.report_params?.date_from ? (req.report_params?.date_from | date:'mediumDate') : 'Beginning' }}
                         →
                         {{ req.report_params?.date_to ? (req.report_params?.date_to | date:'mediumDate') : 'Today' }}
@@ -1405,6 +1415,12 @@
                       <span class="status-pill status-{{ req.status.toLowerCase() }}">
                         {{ req.status }}
                       </span>
+                      <div class="time-sub" *ngIf="req.status === 'PREPARING'" data-note="report-progress">
+                        {{ req.rows_done || 0 }} of {{ req.candidate_count }} rows
+                        <div class="tbl-progress-bar">
+                          <div class="tbl-progress-fill" [style.width.%]="100 * (req.rows_done || 0) / req.candidate_count"></div>
+                        </div>
+                      </div>
                     </td>
                     <td>
                       <div *ngIf="req.reviewed_by_name" class="reviewer-badge-wrap">
@@ -1425,8 +1441,10 @@
                         Download Report
                       </button>
                       <span *ngIf="req.status === 'PENDING'" class="status-note pending">⏳ Approval Pending</span>
+                      <span *ngIf="req.status === 'PREPARING'" class="status-note pending">⏳ Preparing your report</span>
+                      <span *ngIf="req.status === 'FAILED'" class="status-note rejected">Could not be built. Request it again.</span>
                       <span *ngIf="req.status === 'REJECTED'" class="status-note rejected">✕ Denied</span>
-                      <span *ngIf="req.status === 'EXPIRED'" class="status-note expired">⌛ Expired (24h)</span>
+                      <span *ngIf="req.status === 'EXPIRED'" class="status-note expired">⌛ Expired (7 days)</span>
                     </td>
                   </tr>
                 </tbody>

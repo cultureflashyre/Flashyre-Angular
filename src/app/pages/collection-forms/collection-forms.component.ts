@@ -1,10 +1,10 @@
-import { Component, OnInit, OnDestroy } from '@angular/core';
+import { Component, HostListener, OnInit, OnDestroy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormBuilder, FormGroup, Validators, ReactiveFormsModule, AbstractControl, ValidationErrors } from '@angular/forms';
 import { Router } from '@angular/router';
-import DOMPurify from 'dompurify';
 import { CollectionFormService, CollectionForm } from '../../services/collection-form.service';
 import { AdbRequirementService } from '../../services/adb-requirement.service';
+import { apiErrorCode, apiErrorMessage } from '../../shared/api-error-message';
 import { RecruiterSidebarComponent } from '../../components/recruiter-sidebar/recruiter-sidebar.component';
 import { NotificationBellComponent } from '../../components/notification-bell/notification-bell.component';
 
@@ -41,6 +41,12 @@ export class CollectionFormsComponent implements OnInit, OnDestroy {
   submitCooldown = false;
   hasAttemptedSubmit = false;
   
+  // What failed, shown where the recruiter is looking
+  loadError = '';
+  createError = '';
+  deleteError = '';
+  actionError = '';
+
   searchQuery = '';
   currentFilter = 'all';
   
@@ -93,15 +99,14 @@ export class CollectionFormsComponent implements OnInit, OnDestroy {
       title: ['', [
         Validators.required,
         Validators.maxLength(100),
-        Validators.pattern(/^(?!\s*$)[\p{L}\p{N}\s\-–—/+#&().,':;!?]+$/u)
+        Validators.pattern(/\S/) // any characters, not only spaces
       ]],
       job_post: [null],
       company_name: ['', [Validators.maxLength(100)]],
-      logo_url: ['', [Validators.pattern(/https?:\/\/.+/)]],
       require_resume: [true],
       template_type: ['standard', [Validators.required]],
       expires_at: ['', [futureDateValidator]],
-      max_submissions: ['', [Validators.min(1), Validators.pattern(/^[0-9]+$/)]]
+      max_submissions: ['', [Validators.min(1), Validators.max(100000), Validators.pattern(/^[0-9]+$/)]]
     });
   }
 
@@ -134,8 +139,7 @@ export class CollectionFormsComponent implements OnInit, OnDestroy {
 
     if (control.errors['pattern']) {
       switch (fieldName) {
-        case 'title': return 'Form title contains invalid characters.';
-        case 'logo_url': return 'Please enter a valid URL starting with http:// or https://';
+        case 'title': return 'Form title is required.';
         case 'max_submissions': return 'Maximum submissions must be a whole positive number.';
         default: return 'Invalid format.';
       }
@@ -143,6 +147,10 @@ export class CollectionFormsComponent implements OnInit, OnDestroy {
 
     if (control.errors['min']) {
       return 'Maximum submissions must be at least 1.';
+    }
+
+    if (control.errors['max']) {
+      return 'Maximum submissions can be at most 100,000.';
     }
 
     if (control.errors['pastDate']) {
@@ -158,6 +166,7 @@ export class CollectionFormsComponent implements OnInit, OnDestroy {
 
   loadForms(): void {
     this.isLoading = true;
+    this.loadError = '';
     this.collectionFormService.getForms().subscribe({
       next: (data) => {
         this.forms = data;
@@ -166,6 +175,7 @@ export class CollectionFormsComponent implements OnInit, OnDestroy {
       },
       error: (err) => {
         console.error('Failed to load collection forms', err);
+        this.loadError = 'We could not load your forms. Check your connection and try again.';
         this.isLoading = false;
       }
     });
@@ -217,6 +227,7 @@ export class CollectionFormsComponent implements OnInit, OnDestroy {
       require_resume: true,
       template_type: 'standard'
     });
+    this.createError = '';
     this.showCreateModal = true;
   }
 
@@ -235,14 +246,10 @@ export class CollectionFormsComponent implements OnInit, OnDestroy {
       return;
     }
     const val = this.createFormGroup.value;
-    const sanitizedTitle = DOMPurify.sanitize(val.title?.trim() || '');
-    const sanitizedCompany = val.company_name ? DOMPurify.sanitize(val.company_name.trim()) : null;
-
     const payload: CollectionForm = {
-      title: sanitizedTitle,
+      title: (val.title || '').trim(), // shown as text everywhere, so kept as typed
       job_post: val.job_post ? Number(val.job_post) : null,
-      company_name: sanitizedCompany,
-      logo_url: val.logo_url || null,
+      company_name: val.company_name?.trim() || null,
       require_resume: !!val.require_resume,
       template_type: val.template_type,
       is_active: true,
@@ -251,6 +258,7 @@ export class CollectionFormsComponent implements OnInit, OnDestroy {
     };
 
     this.isSubmitting = true;
+    this.createError = '';
     this.collectionFormService.createForm(payload).subscribe({
       next: () => {
         this.isSubmitting = false;
@@ -263,13 +271,16 @@ export class CollectionFormsComponent implements OnInit, OnDestroy {
       },
       error: (err) => {
         console.error('Failed to create form', err);
+        this.createError = apiErrorMessage(err, 'The form was not created. Please try again.');
         this.isSubmitting = false;
       }
     });
   }
 
-  toggleActive(form: CollectionForm): void {
+  toggleActive(form: CollectionForm, event?: Event): void {
     if (!form.unique_id || this.togglingFormId) return;
+    const box = event?.target as HTMLInputElement | undefined;
+    this.actionError = '';
     this.togglingFormId = form.unique_id;
     const newStatus = !form.is_active;
     this.collectionFormService.updateForm(form.unique_id, { is_active: newStatus }).subscribe({
@@ -283,6 +294,8 @@ export class CollectionFormsComponent implements OnInit, OnDestroy {
       },
       error: (err) => {
         console.error('Failed to toggle active status', err);
+        if (box) box.checked = form.is_active; // the switch must match the badge
+        this.actionError = apiErrorMessage(err, `"${form.title}" was not changed. Please try again.`);
         this.togglingFormId = null;
       }
     });
@@ -290,6 +303,7 @@ export class CollectionFormsComponent implements OnInit, OnDestroy {
 
   openDeleteModal(form: CollectionForm): void {
     this.formToDelete = form;
+    this.deleteError = '';
     this.showDeleteModal = true;
   }
   
@@ -301,6 +315,7 @@ export class CollectionFormsComponent implements OnInit, OnDestroy {
   confirmDelete(): void {
     if (!this.formToDelete || !this.formToDelete.unique_id || this.isDeleting) return;
     this.isDeleting = true;
+    this.deleteError = '';
     this.collectionFormService.deleteForm(this.formToDelete.unique_id).subscribe({
       next: () => {
         this.isDeleting = false;
@@ -310,7 +325,9 @@ export class CollectionFormsComponent implements OnInit, OnDestroy {
       error: (err) => {
         console.error('Failed to delete form', err);
         this.isDeleting = false;
-        this.closeDeleteModal();
+        this.deleteError = apiErrorCode(err) === 'FORM_HAS_SUBMISSIONS'
+          ? 'This form has applications, so it cannot be deleted. Pause it instead.'
+          : apiErrorMessage(err, 'The form was not deleted. Please try again.');
       }
     });
   }
@@ -401,15 +418,33 @@ export class CollectionFormsComponent implements OnInit, OnDestroy {
     this.showPreviewModal = false;
   }
 
-  downloadQR(): void {
-    if (!this.qrCodeUrl || !this.selectedFormForQR) return;
-    const link = document.createElement('a');
-    link.href = this.qrCodeUrl;
-    link.target = '_blank';
-    link.download = `${this.selectedFormForQR.title.replace(/\s+/g, '_')}_QR.png`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+  /** The image is on another domain, where a plain download link only opens it. */
+  async downloadQR(): Promise<void> {
+    const form = this.selectedFormForQR;
+    const url = this.qrCodeUrl;
+    if (!url || !form) return;
+    this.actionError = '';
+    try {
+      const response = await fetch(url);
+      if (!response.ok) throw new Error(`QR image ${response.status}`);
+      const local = URL.createObjectURL(await response.blob());
+      const link = document.createElement('a');
+      link.href = local;
+      link.download = `${form.title.replace(/[\\/:*?"<>|\s]+/g, '_')}_QR.png`;
+      link.click();
+      URL.revokeObjectURL(local);
+    } catch (err) {
+      console.error('Failed to download the QR code', err);
+      window.open(url, '_blank', 'noopener'); // still lets the recruiter save it by hand
+    }
+  }
+
+  @HostListener('document:keydown.escape')
+  closeTopModal(): void {
+    if (this.showPreviewModal) this.closePreviewModal();
+    else if (this.showDeleteModal) this.closeDeleteModal();
+    else if (this.showQRModal) this.closeQRModal();
+    else if (this.showCreateModal) this.closeCreateModal();
   }
 
   viewCandidates(form: CollectionForm): void {

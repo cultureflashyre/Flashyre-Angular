@@ -62,9 +62,9 @@ describe('field-normalizers', () => {
       expect(check('')).toBeNull();
     });
 
-    it('enforces max 30 chars', () => {
-      expect(check('a'.repeat(30))).toBeNull();
-      expect(check('a'.repeat(31))).not.toBeNull();
+    it('enforces max 50 chars', () => {
+      expect(check('a'.repeat(50))).toBeNull();
+      expect(check('a'.repeat(51))).not.toBeNull();
     });
   });
 });

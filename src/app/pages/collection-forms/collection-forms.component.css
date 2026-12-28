@@ -957,3 +957,20 @@
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+/* ============== MESSAGES ============== */
+.error-banner { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 16px; padding: 10px 14px; border-radius: 8px; border: 1px solid #fecaca; background: #fef2f2; color: #991b1b; font-size: 0.85rem; }
+.error-banner button { background: none; border: none; color: inherit; font-size: 1.2rem; cursor: pointer; }
+.modal-error { margin: 0; padding: 8px 24px; color: #b91c1c; font-size: 0.85rem; }
+
+/* ============== SMALL SCREENS (the sidebar becomes a drawer at 860px) ============== */
+@media (max-width: 860px) {
+  .main-content { margin-left: 0; }
+  .topbar { padding: 0 16px 0 64px; }
+  .page { padding: 20px 16px 40px; }
+  .forms-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); }
+}
+
+@media (max-width: 600px) {
+  .stats, .form-row, .template-grid { grid-template-columns: 1fr; }
+  .search-wrap { max-width: none; flex-basis: 100%; }
+}

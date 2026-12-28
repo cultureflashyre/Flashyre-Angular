@@ -74,7 +74,7 @@ describe('PublicApplyComponent', () => {
 
     form.controls['name'].setValue('Admin User');
     form.controls['email'].setValue('admin@test.com');
-    form.controls['phone_number'].setValue('1234567890');
+    form.controls['phone_number'].setValue('9876543210');
     form.controls['gender'].setValue('male');
 
     expect(form.valid).toBeTrue();
@@ -93,7 +93,7 @@ describe('PublicApplyComponent', () => {
   it('should submit successfully when form is valid', fakeAsync(() => {
     component.applyForm.controls['name'].setValue('Admin User');
     component.applyForm.controls['email'].setValue('admin@test.com');
-    component.applyForm.controls['phone_number'].setValue('1234567890');
+    component.applyForm.controls['phone_number'].setValue('9234567890');
     component.applyForm.controls['gender'].setValue('male');
     component.selectedFile = new File([''], 'resume.pdf');
     component.fileError = ''; // the real file-selection flow clears the error once the file passes validation
@@ -165,7 +165,7 @@ describe('PublicApplyComponent', () => {
   function fillValidForm(): void {
     component.applyForm.controls['name'].setValue('Admin User');
     component.applyForm.controls['email'].setValue('admin@test.com');
-    component.applyForm.controls['phone_number'].setValue('1234567890');
+    component.applyForm.controls['phone_number'].setValue('9234567890');
     component.selectedFile = new File([''], 'resume.pdf');
     component.fileError = '';
   }
@@ -174,7 +174,7 @@ describe('PublicApplyComponent', () => {
     component.onCaptchaData({ captchaId: '', captchaAnswer: '' });
     component.applyForm.controls['name'].setValue('Admin User');
     component.applyForm.controls['email'].setValue('admin@test.com');
-    component.applyForm.controls['phone_number'].setValue('1234567890');
+    component.applyForm.controls['phone_number'].setValue('9234567890');
     component.selectedFile = new File([''], 'resume.pdf');
     component.fileError = '';
     component.formLoadTimestamp = Date.now() - 10000;
@@ -336,11 +336,11 @@ describe('PublicApplyComponent', () => {
     expect(formData.get('phone_number')).toBe('9945621578');
   }));
 
-  it('name with a trailing space at the 30 character limit is valid; 31 characters gives maxlength', () => {
+  it('name with a trailing space at the 50 character limit is valid; 51 characters gives maxlength', () => {
     const ctrl = component.applyForm.controls['name'];
-    ctrl.setValue('A'.repeat(30) + ' ');
+    ctrl.setValue('A'.repeat(50) + ' ');
     expect(ctrl.valid).toBeTrue();
-    ctrl.setValue('A'.repeat(31));
+    ctrl.setValue('A'.repeat(51));
     expect(ctrl.invalid).toBeTrue();
     expect(ctrl.hasError('maxlength')).toBeTrue();
   });

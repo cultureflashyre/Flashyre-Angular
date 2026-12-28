@@ -7,7 +7,8 @@ import { environment } from '../../environments/environment';
 export type ExportScope = 'all' | 'needs_info';
 
 export interface CandidateExport {
-  scope?: ExportScope;
+  scope?: ExportScope | 'report';  // 'report': a large report of the bulk upload screen
+  rows_done?: number | null;
   id: string;
   status: 'PREPARING' | 'READY' | 'FAILED' | 'EXPIRED';
   candidate_count: number;

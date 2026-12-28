@@ -37,6 +37,8 @@ export interface PublicFormDetails {
   template_type?: 'standard' | 'campus' | 'experienced' | 'walkin';
   created_by_phone?: string;
   form_token: string;
+  /** "open", or why the form takes nothing: "closed", "expired", "full" (new backend). */
+  state?: 'open' | 'closed' | 'expired' | 'full';
   /** Sent only by the new backend, which then requires age_confirmed and terms_accepted. */
   privacy_policy_url?: string | null;
   terms_url?: string | null;

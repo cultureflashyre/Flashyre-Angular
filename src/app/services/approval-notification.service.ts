@@ -3,9 +3,10 @@ import { Router } from '@angular/router';
 import { BehaviorSubject, Subject, Observable, Subscription, timer } from 'rxjs';
 import { tap } from 'rxjs/operators';
 import { environment } from 'src/environments/environment';
-import { RecruiterWorkflowBulkImportService } from './recruiter-workflow-bulk-import.service';
+import { ReportAlert, RecruiterWorkflowBulkImportService } from './recruiter-workflow-bulk-import.service';
 import { CandidateExport, ExportScope, SuperAdminService } from './super-admin.service';
 import { tokenStore } from '../utils/token-store';
+import { exportFileName, saveDownload } from '../utils/save-download';
 
 export interface ToastMessage {
   id: string;
@@ -101,6 +102,11 @@ export class ApprovalNotificationService implements OnDestroy {
   private currentListeningRecruiterId: string | null = null;
 
   // The super admin's own background candidate exports
+  // Recruiters whose small downloads added up past the limit (super admins)
+  private alerts$ = new BehaviorSubject<ReportAlert[]>([]);
+  public reportAlerts: Observable<ReportAlert[]> = this.alerts$.asObservable();
+  private alertUnread = 0;
+  private toastedAlertIds = new Set<string>();
   private myExports$ = new BehaviorSubject<CandidateExport[]>([]);
   public myExports: Observable<CandidateExport[]> = this.myExports$.asObservable();
   private exportPreparing$ = new BehaviorSubject<boolean>(false);
@@ -275,6 +281,7 @@ export class ApprovalNotificationService implements OnDestroy {
     // Immediately clear unread badge count
     this.requestUnread = 0;
     this.exportUnread = 0;
+    this.alertUnread = 0;
     this.unreadCount$.next(0);
     this.hasUnacknowledgedAlert$.next(false);
     this.alertsDismissed$.next();
@@ -343,6 +350,13 @@ export class ApprovalNotificationService implements OnDestroy {
           console.warn('Failed to fetch pending approval count:', err);
         }
       });
+      bulkService.getReportAlerts().subscribe({
+        next: (alerts) => this.handleAlerts(alerts || []),
+        error: (err) => {
+          this.handle429Throttling(err);
+          console.warn('Failed to fetch download alerts:', err);
+        }
+      });
       bulkService.getApprovalRequests('PENDING', 1).subscribe({
         next: (res) => {
           const results = res.results || [];
@@ -356,6 +370,28 @@ export class ApprovalNotificationService implements OnDestroy {
     } catch (e) {
       console.warn('Error refreshing pending requests:', e);
     }
+  }
+
+  private handleAlerts(list: ReportAlert[]): void {
+    this.alerts$.next(list.slice(0, 5));
+    const lastSeen = this.getLastSeenTimestamp().getTime();
+    const unread = list.filter(a => new Date(a.created_at).getTime() > lastSeen);
+    this.alertUnread = unread.length;
+    this.unreadCount$.next(this.requestUnread + this.exportUnread + this.alertUnread);
+    for (const alert of unread.filter(a => !this.toastedAlertIds.has(a.id))) {
+      this.toastedAlertIds.add(alert.id);
+      this.showToast('⚠️ Downloads over the limit',
+        `${alert.name} (${alert.email}, ${alert.phone || 'no phone'}) has downloaded ${alert.candidate_count} candidates in 7 days.`,
+        'warning', undefined, undefined, false);
+    }
+  }
+
+  /** A large report is being built: look for it shortly, and announce it in the bell. */
+  public trackExport(id: string): void {
+    this.preparingExportIds.add(id);
+    this.exportPreparing$.next(true);
+    this.startPollingHeartbeat();
+    this.watchExports();
   }
 
   private handlePendingRequestsUpdate(list: any[]): void {
@@ -372,7 +408,7 @@ export class ApprovalNotificationService implements OnDestroy {
       return t > lastSeen;
     }).length;
     this.requestUnread = unread;
-    this.unreadCount$.next(this.requestUnread + this.exportUnread);
+    this.unreadCount$.next(this.requestUnread + this.exportUnread + this.alertUnread);
 
     if (recent5Days.length === 0) {
       this.latestPendingRequestId = null;
@@ -484,7 +520,7 @@ export class ApprovalNotificationService implements OnDestroy {
       return t > lastSeen;
     }).length;
     this.requestUnread = unread;
-    this.unreadCount$.next(this.requestUnread + this.exportUnread);
+    this.unreadCount$.next(this.requestUnread + this.exportUnread + this.alertUnread);
 
     if (recent5Days.length === 0) {
       this.latestApprovedRequestId = null;
@@ -609,12 +645,7 @@ export class ApprovalNotificationService implements OnDestroy {
   /** Starts the background export; the bell reports it when the file is ready. */
   public startCandidateExport(scope: ExportScope): Observable<CandidateExport> {
     return this.injector.get(SuperAdminService).startCandidateExport(scope).pipe(
-      tap(started => {
-        this.preparingExportIds.add(started.id);
-        this.exportPreparing$.next(true);
-        this.startPollingHeartbeat();
-        this.watchExports();
-      })
+      tap(started => this.trackExport(started.id))
     );
   }
 
@@ -645,11 +676,11 @@ export class ApprovalNotificationService implements OnDestroy {
       } else if (this.preparingExportIds.delete(item.id)) {
         if (item.status === 'READY') {
           this.playGentleChime();
-          const what = item.scope === 'needs_info' ? 'Needs info' : 'Candidate';
-          this.showToast(`✅ ${what} export ready`, `The export of ${item.candidate_count} candidates is ready.`,
+          const what = item.scope === 'needs_info' ? 'Needs info export' : item.scope === 'report' ? 'Report' : 'Candidate export';
+          this.showToast(`✅ ${what} ready`, `${item.candidate_count} candidates are ready to download.`,
             'success', 'Download', () => this.downloadExport(item.id), false);
         } else if (item.status === 'FAILED') {
-          this.showToast('❌ Candidate export failed', 'The export could not be built. Please try again.', 'error');
+          this.showToast('❌ Download could not be prepared', 'The file could not be built. Please try again.', 'error');
         }
       }
     }
@@ -657,7 +688,7 @@ export class ApprovalNotificationService implements OnDestroy {
     this.myExports$.next(ready.slice(0, 5));
     const lastSeen = this.getLastSeenTimestamp().getTime();
     this.exportUnread = ready.filter(e => new Date(e.ready_at || e.created_at).getTime() > lastSeen).length;
-    this.unreadCount$.next(this.requestUnread + this.exportUnread);
+    this.unreadCount$.next(this.requestUnread + this.exportUnread + this.alertUnread);
 
     const preparing = list.some(e => e.status === 'PREPARING');
     this.exportPreparing$.next(preparing);
@@ -666,16 +697,7 @@ export class ApprovalNotificationService implements OnDestroy {
 
   public downloadExport(id: string): void {
     this.injector.get(SuperAdminService).downloadCandidateExport(id).subscribe({
-      next: (blob: Blob) => {
-        const url = window.URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = 'candidates_export.zip';
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        window.URL.revokeObjectURL(url);
-      },
+      next: (blob: Blob) => saveDownload(blob, exportFileName(blob)),
       error: (err) => {
         console.error('Export download failed:', err);
         this.showToast('❌ Download Failed', 'Could not download the export. It may have expired.', 'error');
@@ -776,14 +798,7 @@ export class ApprovalNotificationService implements OnDestroy {
         next: (blob: Blob) => {
           const ext = format === 'csv' ? 'csv' : 'xlsx';
           const filename = `Candidate_Report_${requestId.substring(0, 8)}.${ext}`;
-          const url = window.URL.createObjectURL(blob);
-          const a = document.createElement('a');
-          a.href = url;
-          a.download = filename;
-          document.body.appendChild(a);
-          a.click();
-          document.body.removeChild(a);
-          window.URL.revokeObjectURL(url);
+          saveDownload(blob, filename);
           this.showToast('✅ Download Complete', `Report "${filename}" downloaded successfully.`, 'success');
         },
         error: (err) => {
@@ -810,6 +825,9 @@ export class ApprovalNotificationService implements OnDestroy {
     this.preparingExportIds.clear();
     this.exportPreparing$.next(false);
     this.myExports$.next([]);
+    this.alerts$.next([]);
+    this.alertUnread = 0;
+    this.toastedAlertIds.clear();
     this.requestUnread = 0;
     this.exportUnread = 0;
     this.knownRejectedIds = null;
