@@ -1,4 +1,5 @@
-import { TestBed } from '@angular/core/testing';
+import { TestBed, discardPeriodicTasks, fakeAsync, tick } from '@angular/core/testing';
+import { Observable } from 'rxjs';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { RecruiterWorkflowBulkImportService } from './recruiter-workflow-bulk-import.service';
@@ -154,4 +155,72 @@ describe('RecruiterWorkflowBulkImportService preview API', () => {
     expect(req.request.responseType).toBe('blob');
     req.flush(new Blob(['x']));
   });
+
+  const polls = [
+    { name: 'batch', start: () => service.pollBatchProgress('b1'), url: 'batch/b1/', first: 0,
+      running: { status: 'PROCESSING' }, done: { status: 'COMPLETED' } },
+    { name: 'resume batch', start: () => service.pollResumeBatchProgress('r1'), url: 'resume/batch/r1/', first: 0,
+      running: { status: 'PROCESSING' }, done: { status: 'COMPLETED' } },
+    { name: 'preview', start: () => service.pollPreview('p1'), url: 'previews/p1/', first: 2000,
+      running: { status: 'reading' }, done: { status: 'ready' } },
+  ];
+  const isStatus = (url: string) => (r: { url: string }) => r.url.endsWith(url);
+  const fail = { status: 500, statusText: 'Server Error' };
+
+  for (const poll of polls) {
+    it(`keeps waiting for a slow ${poll.name} status reply`, fakeAsync(() => {
+      const seen: string[] = [];
+      (poll.start() as Observable<{ status: string }>).subscribe(v => seen.push(v.status));
+      tick(poll.first);
+      const req = http.expectOne(isStatus(poll.url));
+      tick(6000);
+      http.expectNone(isStatus(poll.url));
+      expect(req.cancelled).toBeFalse();
+      req.flush(poll.done);
+      tick(2000);
+      expect(seen).toEqual([poll.done.status]);
+      discardPeriodicTasks();
+    }));
+
+    it(`asks again after a failed ${poll.name} status reply, and gives up only after several`, fakeAsync(() => {
+      let error: unknown = null;
+      const seen: string[] = [];
+      (poll.start() as Observable<{ status: string }>).subscribe({ next: v => seen.push(v.status), error: e => error = e });
+      tick(poll.first);
+      http.expectOne(isStatus(poll.url)).flush('', fail);
+      tick(2000 + poll.first);
+      http.expectOne(isStatus(poll.url)).flush(poll.running);
+      for (let i = 0; i < 5; i++) {
+        tick(i === 0 ? 2000 : 2000 + poll.first);
+        http.expectOne(isStatus(poll.url)).flush('', fail);
+        expect(error).toBeNull();
+      }
+      tick(2000 + poll.first);
+      http.expectOne(isStatus(poll.url)).flush('', fail);
+      expect(error).not.toBeNull();
+      expect(seen).toEqual([poll.running.status]);
+      discardPeriodicTasks();
+    }));
+  }
+
+  it('asks for my approval requests once when two callers want them together', () => {
+    const got: number[] = [];
+    service.getMyApprovalRequests().subscribe(r => got.push(r.length));
+    service.getMyApprovalRequests().subscribe(r => got.push(r.length));
+    http.expectOne(base + 'report/approval-requests/my-requests/').flush([]);
+    expect(got).toEqual([0, 0]);
+    service.getMyApprovalRequests().subscribe();
+    http.expectOne(base + 'report/approval-requests/my-requests/').flush([]);
+  });
+
+  it('does not answer with a list asked for before a new report was requested', () => {
+    service.getMyApprovalRequests().subscribe();
+    service.generateReport({} as any).subscribe();
+    http.expectOne(base + 'report/generate/').flush(new Blob(), { status: 202, statusText: 'Accepted' });
+    service.getMyApprovalRequests().subscribe();
+    const lists = http.match(base + 'report/approval-requests/my-requests/');
+    expect(lists.length).toBe(2);
+    lists.forEach(l => l.flush([]));
+  });
 });
+

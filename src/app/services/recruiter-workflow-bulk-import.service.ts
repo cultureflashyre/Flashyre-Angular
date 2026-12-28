@@ -1,7 +1,7 @@
 import { Injectable } from '@angular/core';
 import { HttpBackend, HttpClient, HttpEventType, HttpParams, HttpResponse } from '@angular/common/http';
 import { BehaviorSubject, Observable, of, timer } from 'rxjs';
-import { filter, map, switchMap, takeWhile, tap } from 'rxjs/operators';
+import { exhaustMap, filter, finalize, map, retry, shareReplay, switchMap, takeWhile, tap } from 'rxjs/operators';
 import { environment } from 'src/environments/environment';
 
 export interface UploadBatchDetail {
@@ -279,6 +279,9 @@ export interface PreviewExecuteResponse {
   batch?: any;
 }
 
+/** A failed status check is asked again; only this many failures in a row end the watching. */
+const pollRetry = (delay: number) => ({ count: 5, delay, resetOnSuccess: true });
+
 @Injectable({
   providedIn: 'root'
 })
@@ -290,6 +293,7 @@ export class RecruiterWorkflowBulkImportService {
   /** Sends straight to storage, without the sign-in header the app's interceptor adds. */
   private storage: HttpClient;
   private uploaded = new WeakMap<File, string>();
+  private myRequests$: Observable<ReportApprovalRequest[]> | null = null;
 
   constructor(private http: HttpClient, backend: HttpBackend) {
     this.storage = new HttpClient(backend);
@@ -408,7 +412,8 @@ export class RecruiterWorkflowBulkImportService {
    */
   pollBatchProgress(batchId: string, pollIntervalMs: number = 2000): Observable<UploadBatchDetail> {
     return timer(0, pollIntervalMs).pipe(
-      switchMap(() => this.getBatchStatus(batchId)),
+      exhaustMap(() => this.getBatchStatus(batchId)), // a slow reply is waited for, not cancelled
+      retry(pollRetry(pollIntervalMs)),
       takeWhile(
         batch => batch.status === 'PENDING' || batch.status === 'PROCESSING',
         true // Include terminal emission (COMPLETED/FAILED)
@@ -485,7 +490,8 @@ export class RecruiterWorkflowBulkImportService {
    */
   pollResumeBatchProgress(batchId: string, pollIntervalMs: number = 2000): Observable<ResumeBatchDetail> {
     return timer(0, pollIntervalMs).pipe(
-      switchMap(() => this.getResumeBatchDetail(batchId)),
+      exhaustMap(() => this.getResumeBatchDetail(batchId)),
+      retry(pollRetry(pollIntervalMs)),
       takeWhile(
         batch => batch.status === 'PENDING' || batch.status === 'PROCESSING',
         true
@@ -545,7 +551,7 @@ export class RecruiterWorkflowBulkImportService {
     return this.http.post(`${this.baseUrl}report/generate/`, request, {
       responseType: 'blob',
       observe: 'response'
-    });
+    }).pipe(tap(() => { this.myRequests$ = null; })); // a list already on its way is out of date
   }
 
   // -------------------------------------------------------------
@@ -587,7 +593,12 @@ export class RecruiterWorkflowBulkImportService {
    * Recruiter: Retrieves own report approval requests.
    */
   getMyApprovalRequests(): Observable<ReportApprovalRequest[]> {
-    return this.http.get<ReportApprovalRequest[]>(`${this.baseUrl}report/approval-requests/my-requests/`);
+    // the page and the notification service both ask on load: callers share the request in flight
+    this.myRequests$ ??= this.http.get<ReportApprovalRequest[]>(`${this.baseUrl}report/approval-requests/my-requests/`).pipe(
+      finalize(() => { this.myRequests$ = null; }),
+      shareReplay({ bufferSize: 1, refCount: true }),
+    );
+    return this.myRequests$;
   }
 
   /**
@@ -655,7 +666,8 @@ export class RecruiterWorkflowBulkImportService {
   /** Asks every few seconds until the sheet is ready for review or has failed. */
   pollPreview(id: string, pollIntervalMs: number = 2000): Observable<ImportPreviewSummary> {
     return timer(pollIntervalMs, pollIntervalMs).pipe(
-      switchMap(() => this.getPreview(id)),
+      exhaustMap(() => this.getPreview(id)),
+      retry(pollRetry(pollIntervalMs)),
       takeWhile(p => p.status === 'reading' || p.status === 'checking', true)
     );
   }
