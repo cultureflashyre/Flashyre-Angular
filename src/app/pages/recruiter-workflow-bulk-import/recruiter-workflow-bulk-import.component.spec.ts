@@ -561,4 +561,11 @@ describe('RecruiterWorkflowBulkImportComponent import wizard', () => {
     c.downloadTemplate();
     expect(save).toHaveBeenCalledWith(blob, 'candidate_import_template.xlsx');
   });
+
+  it('asks the quick picker search for candidates to attach a resume to', () => {
+    const people = jasmine.createSpy('getPeople').and.returnValue(of({ results: [] }));
+    (c as any).candidateService.getPeople = people;
+    c.searchCandidates('asha');
+    expect(people).toHaveBeenCalledWith({ status: 'complete', pick: true, q: 'asha' });
+  });
 });

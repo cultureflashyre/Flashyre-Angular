@@ -303,6 +303,8 @@ export interface PeopleQuery {
   phone?: string;
   location?: string;
   maxCtc?: string;
+  /** The "Attach resume" picker: name, e-mail or phone only, fifty at most, no total. */
+  pick?: boolean;
 }
 
 @Injectable({
@@ -424,6 +426,7 @@ export class RecruiterWorkflowCandidateService {
     const params: string[] = [`page=${opts.page || 1}`, `status=${opts.status || 'all'}`,
       ...this.filterParams({ ...opts, sort: opts.sort || 'newest' })];
     if (opts.pageSize) { params.push(`page_size=${opts.pageSize}`); }
+    if (opts.pick) { params.push('pick=1'); }
     if (opts.missing) { params.push(`missing=${encodeURIComponent(opts.missing)}`); }
     if (opts.formId) { params.push(`form_id=${encodeURIComponent(opts.formId)}`); }
     if (opts.unverified) { params.push('unverified=1'); }

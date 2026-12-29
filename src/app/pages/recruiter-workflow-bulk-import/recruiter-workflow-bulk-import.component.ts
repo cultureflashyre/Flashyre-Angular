@@ -1294,13 +1294,13 @@ export class RecruiterWorkflowBulkImportComponent implements OnInit, OnDestroy {
       });
   }
 
-  /** The resolve dialog's picker: the server searches, fifty people at most. */
+  /** The resolve dialog's picker: the server searches names, e-mails and phones, fifty people at most. */
   searchCandidates(term: string): void {
     this.candidateRequest?.unsubscribe();
     this.isLoadingCandidates = true;
     this.filteredCandidates = [];
     this.candidateRequest = this.candidateService
-      .getPeople({ status: 'complete', pageSize: 50, q: term || undefined })
+      .getPeople({ status: 'complete', pick: true, q: term || undefined })
       .pipe(finalize(() => { this.isLoadingCandidates = false; }))
       .subscribe({
         next: (res: any) => { this.filteredCandidates = res?.results || []; },
