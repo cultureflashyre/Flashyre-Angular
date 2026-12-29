@@ -34,7 +34,7 @@ import {
 } from '../../services/recruiter-workflow-candidate.service';
 
 import { Subscription, Subject } from 'rxjs';
-import { finalize, debounceTime } from 'rxjs/operators';
+import { finalize, debounceTime, distinctUntilChanged } from 'rxjs/operators';
 
 import { NotificationBellComponent } from '../../components/notification-bell/notification-bell.component';
 import { tokenStore } from '../../utils/token-store';
@@ -146,6 +146,25 @@ export class RecruiterWorkflowBulkImportComponent implements OnInit, OnDestroy {
   historyPageSize: number = 20;
   historyTotalCount: number = 0;
   resumeHistoryTotalCount: number = 0;
+  resumeHistoryPage: number = 1;
+  /** The newest uploads, whatever the list is searched or paged to: header figures and pickers. */
+  latestTrackerBatches: UploadBatchDetail[] = [];
+  latestResumeBatches: ResumeBatchDetail[] = [];
+  latestTrackerTotal: number = 0;
+  latestResumeTotal: number = 0;
+  historyFailed = false;
+  resumeHistoryFailed = false;
+  unmatchedFailed = false;
+  approvalsFailed = false;
+  myRequestsFailed = false;
+  progressCheckFailed = false;
+  resumeCheckFailed = false;
+  previewCheckFailed = false;
+  private historySearch$ = new Subject<string>();
+  private historySearchSub?: Subscription;
+  private historyRequest?: Subscription;
+  private resumeHistoryRequest?: Subscription;
+  private unmatchedRequest?: Subscription;
 
   // Live Batch Execution State
   currentTrackerBatch: UploadBatchDetail | null = null;
@@ -312,6 +331,8 @@ export class RecruiterWorkflowBulkImportComponent implements OnInit, OnDestroy {
     this.loadUnmatchedResumes();
     this.loadWaitingPreviews();
     this.candidateSearchSub = this.candidateSearch$.pipe(debounceTime(300)).subscribe(term => this.searchCandidates(term));
+    this.historySearchSub = this.historySearch$.pipe(debounceTime(300), distinctUntilChanged())
+      .subscribe(() => this.reloadHistory());
     this.applyDatePreset(this.isRecruiterRole ? 'last_7_days' : 'last_30_days');
 
     // Handle deep-linked query parameters (e.g. ?tab=approvals)
@@ -420,6 +441,10 @@ export class RecruiterWorkflowBulkImportComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.candidateSearchSub?.unsubscribe();
+    this.historySearchSub?.unsubscribe();
+    this.historyRequest?.unsubscribe();
+    this.resumeHistoryRequest?.unsubscribe();
+    this.unmatchedRequest?.unsubscribe();
     this.candidateRequest?.unsubscribe();
     this.stopPolling();
     this.stopResumePolling();
@@ -477,16 +502,22 @@ export class RecruiterWorkflowBulkImportComponent implements OnInit, OnDestroy {
   // STATS GETTERS
   // ==========================================
   get totalBatchesCount(): number {
-    return (this.historyTotalCount || this.recentTrackerBatches.length) +
-           (this.resumeHistoryTotalCount || this.recentResumeBatches.length);
+    return (this.latestTrackerTotal || this.latestTrackerBatches.length) +
+           (this.latestResumeTotal || this.latestResumeBatches.length);
   }
 
   get totalImportedCandidates(): number {
-    return this.recentTrackerBatches.reduce((acc, b) => acc + (b.success_rows || 0), 0);
+    return this.latestTrackerBatches.reduce((acc, b) => acc + (b.success_rows || 0), 0);
   }
 
   get totalMatchedResumes(): number {
-    return this.recentResumeBatches.reduce((acc, b) => acc + (b.matched_files || 0), 0);
+    return this.latestResumeBatches.reduce((acc, b) => acc + (b.matched_files || 0), 0);
+  }
+
+  /** The header figures come from the history lists: nothing to show when those never arrived. */
+  get figuresMissing(): boolean {
+    return (this.historyFailed && !this.latestTrackerBatches.length) ||
+           (this.resumeHistoryFailed && !this.latestResumeBatches.length);
   }
 
   get totalUnmatchedResumesCount(): number {
@@ -494,10 +525,10 @@ export class RecruiterWorkflowBulkImportComponent implements OnInit, OnDestroy {
   }
 
   get activeProcessingCount(): number {
-    const activeTrackers = this.recentTrackerBatches.filter(
+    const activeTrackers = this.latestTrackerBatches.filter(
       b => b.status === 'PROCESSING' || b.status === 'PENDING'
     ).length;
-    const activeResumes = this.recentResumeBatches.filter(
+    const activeResumes = this.latestResumeBatches.filter(
       b => b.status === 'PROCESSING' || b.status === 'PENDING'
     ).length;
     return activeTrackers + activeResumes;
@@ -510,40 +541,6 @@ export class RecruiterWorkflowBulkImportComponent implements OnInit, OnDestroy {
       .replace(/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}_?/, '')
       .replace(/^[0-9a-fA-F]{32}_?/, '');
     return clean || baseName;
-  }
-
-  get filteredTrackerBatches(): UploadBatchDetail[] {
-    return this.recentTrackerBatches.filter(b => {
-      const displayName = this.getDisplayFileName(b.file_name).toLowerCase();
-      const rawName = (b.file_name || '').toLowerCase();
-      const query = this.searchQuery.toLowerCase().trim();
-      const matchSearch =
-        !query ||
-        displayName.includes(query) ||
-        rawName.includes(query) ||
-        b.id.toLowerCase().includes(query);
-      const matchStatus =
-        !this.statusFilter ||
-        b.status.toLowerCase() === this.statusFilter.toLowerCase();
-      return matchSearch && matchStatus;
-    });
-  }
-
-  get filteredResumeBatches(): ResumeBatchDetail[] {
-    return this.recentResumeBatches.filter(b => {
-      const displayName = this.getDisplayFileName(b.zip_file_name).toLowerCase();
-      const rawName = (b.zip_file_name || '').toLowerCase();
-      const query = this.searchQuery.toLowerCase().trim();
-      const matchSearch =
-        !query ||
-        displayName.includes(query) ||
-        rawName.includes(query) ||
-        b.id.toLowerCase().includes(query);
-      const matchStatus =
-        !this.statusFilter ||
-        b.status.toLowerCase() === this.statusFilter.toLowerCase();
-      return matchSearch && matchStatus;
-    });
   }
 
   // ==========================================
@@ -888,16 +885,23 @@ export class RecruiterWorkflowBulkImportComponent implements OnInit, OnDestroy {
   // ---- sheets waiting for review: progress while the server reads them, and coming back later
   private showPreviews(previews: ImportPreviewSummary[], first: ImportPreviewSummary = previews[0]): void {
     this.stopPreviewPolls();
+    this.previewCheckFailed = false;
     this.previews = previews;
     this.openPreview(first);
     previews.filter(p => p.status === 'reading' || p.status === 'checking').forEach(p => {
       this.previewPolls.push(this.bulkImportService.pollPreview(p.id).subscribe({
         next: state => this.onPreviewState(state),
         error: (err: any) => {
-          this.importErrorMsg = err.error?.error || 'Could not check on this sheet. Open it again from the Upload step.';
+          this.previewCheckFailed = true;
+          this.importErrorMsg = err.error?.error || 'Could not check on this sheet.';
         }
       }));
     });
+  }
+
+  retryPreviewCheck(): void {
+    this.importErrorMsg = null;
+    this.showPreviews(this.previews, this.previews.find(p => p.id === this.previewId));
   }
 
   openPreview(preview: ImportPreviewSummary): void {
@@ -1142,8 +1146,21 @@ export class RecruiterWorkflowBulkImportComponent implements OnInit, OnDestroy {
   // ==========================================
   // BATCH MONITORING & POLLING
   // ==========================================
+  private watchedBatchId = '';
+  private watchedResumeBatchId = '';
+
+  retryProgressCheck(): void {
+    this.trackBatchProgress(this.watchedBatchId);
+  }
+
+  retryResumeCheck(): void {
+    this.trackResumeBatchProgress(this.watchedResumeBatchId);
+  }
+
   trackBatchProgress(batchId: string): void {
     this.isProcessing = true;
+    this.progressCheckFailed = false;
+    this.watchedBatchId = batchId;
     this.stopPolling();
 
     this.pollingSub = this.bulkImportService
@@ -1168,6 +1185,7 @@ export class RecruiterWorkflowBulkImportComponent implements OnInit, OnDestroy {
         },
         error: (err) => {
           console.error('Polling Error:', err);
+          this.progressCheckFailed = true;
           this.isProcessing = false;
         }
       });
@@ -1175,6 +1193,8 @@ export class RecruiterWorkflowBulkImportComponent implements OnInit, OnDestroy {
 
   trackResumeBatchProgress(batchId: string): void {
     this.isProcessing = true;
+    this.resumeCheckFailed = false;
+    this.watchedResumeBatchId = batchId;
     this.stopResumePolling();
 
     this.resumePollingSub = this.bulkImportService
@@ -1194,6 +1214,7 @@ export class RecruiterWorkflowBulkImportComponent implements OnInit, OnDestroy {
         },
         error: (err) => {
           console.error('Resume Polling Error:', err);
+          this.resumeCheckFailed = true;
           this.isProcessing = false;
         }
       });
@@ -1214,6 +1235,7 @@ export class RecruiterWorkflowBulkImportComponent implements OnInit, OnDestroy {
   }
 
   selectHistoryBatch(batch: UploadBatchDetail): void {
+    this.progressCheckFailed = false;
     this.currentTrackerBatch = batch;
     this.activeLiveType = 'tracker';
     this.activeTab = 'live';
@@ -1227,6 +1249,7 @@ export class RecruiterWorkflowBulkImportComponent implements OnInit, OnDestroy {
   }
 
   selectResumeHistoryBatch(batch: ResumeBatchDetail): void {
+    this.resumeCheckFailed = false;
     this.currentResumeBatch = batch;
     this.activeLiveType = 'resume';
     this.activeTab = 'live';
@@ -1277,18 +1300,23 @@ export class RecruiterWorkflowBulkImportComponent implements OnInit, OnDestroy {
   // UNMATCHED RESUME RESOLVER (PHASE 7)
   // ==========================================
   loadUnmatchedResumes(page: number = 1): void {
+    this.unmatchedRequest?.unsubscribe(); // first: cancelling lowers the loading flag
     this.isLoadingUnmatched = true;
+    this.unmatchedFailed = false;
     this.unmatchedPage = page;
 
-    this.bulkImportService
+    this.unmatchedRequest = this.bulkImportService
       .getUnmatchedResumes(this.selectedUnmatchedBatchFilter || undefined, this.unmatchedPage)
       .pipe(finalize(() => { this.isLoadingUnmatched = false; }))
       .subscribe({
         next: (res) => {
           this.unmatchedResumes = res.results;
           this.unmatchedTotalCount = res.count;
+          // past the end (the last card of a page was dealt with) the server sends the last page
+          this.unmatchedPage = Math.min(page, this.pagesOf(res.count));
         },
         error: (err) => {
+          this.unmatchedFailed = true;
           console.error('Failed to load unmatched resumes:', err);
         }
       });
@@ -1438,35 +1466,97 @@ export class RecruiterWorkflowBulkImportComponent implements OnInit, OnDestroy {
   // ==========================================
   // BATCH HISTORY
   // ==========================================
+  private get historyTerm(): string | undefined {
+    return this.searchQuery.trim() || undefined;
+  }
+
+  /** The list as it arrives when nobody has searched, filtered or turned a page. */
+  private isNewest(page: number): boolean {
+    return page === 1 && !this.statusFilter && !this.historyTerm;
+  }
+
   loadBatchHistory(): void {
+    this.historyRequest?.unsubscribe(); // first: cancelling lowers the loading flag
     this.isLoadingHistory = true;
-    this.bulkImportService
-      .getBatches(this.statusFilter || undefined, this.historyPage)
+    this.historyFailed = false;
+    const page = this.historyPage;
+    const newest = this.isNewest(page);
+    this.historyRequest = this.bulkImportService
+      .getBatches(this.statusFilter || undefined, page, this.historyTerm)
       .pipe(finalize(() => { this.isLoadingHistory = false; }))
       .subscribe({
         next: (res) => {
           this.recentTrackerBatches = res.results;
           this.historyTotalCount = res.count;
+          this.historyPage = Math.min(page, this.pagesOf(res.count));
+          if (newest) {
+            this.latestTrackerBatches = res.results;
+            this.latestTrackerTotal = res.count;
+          }
           this.followRunningImport(res.results);
         },
         error: (err) => {
+          this.historyFailed = true;
           console.error('Failed to load tracker batch history:', err);
         }
       });
   }
 
   loadResumeBatches(): void {
-    this.bulkImportService
-      .getResumeBatches(this.statusFilter || undefined, this.historyPage)
+    this.resumeHistoryFailed = false;
+    this.resumeHistoryRequest?.unsubscribe();
+    const page = this.resumeHistoryPage;
+    const newest = this.isNewest(page);
+    this.resumeHistoryRequest = this.bulkImportService
+      .getResumeBatches(this.statusFilter || undefined, page, this.historyTerm)
       .subscribe({
         next: (res) => {
           this.recentResumeBatches = res.results;
           this.resumeHistoryTotalCount = res.count;
+          this.resumeHistoryPage = Math.min(page, this.pagesOf(res.count));
+          if (newest) {
+            this.latestResumeBatches = res.results;
+            this.latestResumeTotal = res.count;
+          }
         },
         error: (err) => {
+          this.resumeHistoryFailed = true;
           console.error('Failed to load resume batch history:', err);
         }
       });
+  }
+
+  /** A new search or status starts from the first page of both lists. */
+  reloadHistory(): void {
+    this.historyPage = 1;
+    this.resumeHistoryPage = 1;
+    this.loadBatchHistory();
+    this.loadResumeBatches();
+  }
+
+  onHistorySearch(): void {
+    this.historySearch$.next(this.searchQuery.trim());
+  }
+
+  /** The server sends twenty to a page. */
+  pagesOf(count: number): number {
+    return Math.ceil(count / 20) || 1;
+  }
+
+  // the pager in the template calls these
+  readonly toHistoryPage = (page: number) => this.goToHistoryPage(page);
+  readonly toResumeHistoryPage = (page: number) => this.goToResumeHistoryPage(page);
+  readonly toUnmatchedPage = (page: number) => this.loadUnmatchedResumes(page);
+  readonly toApprovalPage = (page: number) => this.loadApprovalRequests(page);
+
+  goToHistoryPage(page: number): void {
+    this.historyPage = page;
+    this.loadBatchHistory();
+  }
+
+  goToResumeHistoryPage(page: number): void {
+    this.resumeHistoryPage = page;
+    this.loadResumeBatches();
   }
 
   // ==========================================
@@ -1907,6 +1997,7 @@ export class RecruiterWorkflowBulkImportComponent implements OnInit, OnDestroy {
 
   loadApprovalRequests(page: number = 1): void {
     this.isLoadingApprovals = true;
+    this.approvalsFailed = false;
     this.approvalPage = page;
     this.bulkImportService.getApprovalRequests(this.approvalStatusFilter || undefined, this.approvalPage)
       .pipe(finalize(() => { this.isLoadingApprovals = false; }))
@@ -1914,9 +2005,13 @@ export class RecruiterWorkflowBulkImportComponent implements OnInit, OnDestroy {
         next: (res) => {
           this.approvalRequests = res.results || [];
           this.approvalTotalCount = res.count || 0;
+          this.approvalPage = Math.min(page, this.pagesOf(this.approvalTotalCount));
           this.watchPreparing(this.approvalRequests, () => this.loadApprovalRequests(this.approvalPage));
         },
-        error: (err) => console.error('Failed to load approval requests:', err)
+        error: (err) => {
+          this.approvalsFailed = true;
+          console.error('Failed to load approval requests:', err);
+        }
       });
   }
 
@@ -1967,6 +2062,7 @@ export class RecruiterWorkflowBulkImportComponent implements OnInit, OnDestroy {
 
   loadMyApprovalRequests(): void {
     this.isLoadingMyRequests = true;
+    this.myRequestsFailed = false;
     this.bulkImportService.getMyApprovalRequests()
       .pipe(finalize(() => { this.isLoadingMyRequests = false; }))
       .subscribe({
@@ -1974,7 +2070,10 @@ export class RecruiterWorkflowBulkImportComponent implements OnInit, OnDestroy {
           this.myApprovalRequests = res || [];
           this.watchPreparing(this.myApprovalRequests, () => this.loadMyApprovalRequests());
         },
-        error: (err) => console.warn('Could not load my approval requests:', err)
+        error: (err) => {
+          this.myRequestsFailed = true;
+          console.warn('Could not load my approval requests:', err);
+        }
       });
   }
 

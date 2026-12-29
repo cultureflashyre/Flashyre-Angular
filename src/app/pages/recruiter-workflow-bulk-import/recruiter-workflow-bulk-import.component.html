@@ -68,7 +68,7 @@
           </div>
           <div>
             <div class="stat-label">Total Ingestion Batches</div>
-            <div class="stat-value">{{ totalBatchesCount }}</div>
+            <div class="stat-value">{{ figuresMissing ? '—' : totalBatchesCount }}</div>
             <div class="stat-delta up">Trackers & Zip Archives</div>
           </div>
         </div>
@@ -80,7 +80,7 @@
           </div>
           <div>
             <div class="stat-label">Imported Candidates</div>
-            <div class="stat-value">{{ totalImportedCandidates }}</div>
+            <div class="stat-value">{{ figuresMissing ? '—' : totalImportedCandidates }}</div>
             <div class="stat-delta up">Tracker rows synced</div>
           </div>
         </div>
@@ -92,7 +92,7 @@
           </div>
           <div>
             <div class="stat-label">AI Matched Resumes</div>
-            <div class="stat-value">{{ totalMatchedResumes }}</div>
+            <div class="stat-value">{{ figuresMissing ? '—' : totalMatchedResumes }}</div>
             <div class="stat-delta up">Enriched & embedded</div>
           </div>
         </div>
@@ -104,8 +104,8 @@
           </div>
           <div>
             <div class="stat-label">Unmatched Resumes</div>
-            <div class="stat-value">{{ totalUnmatchedResumesCount }}</div>
-            <div class="stat-delta" [ngClass]="totalUnmatchedResumesCount > 0 ? 'down' : 'up'">
+            <div class="stat-value">{{ unmatchedFailed ? '—' : totalUnmatchedResumesCount }}</div>
+            <div class="stat-delta" *ngIf="!unmatchedFailed" [ngClass]="totalUnmatchedResumesCount > 0 ? 'down' : 'up'">
               {{ totalUnmatchedResumesCount > 0 ? 'Action Required · Click to Resolve' : 'All resumes linked' }}
             </div>
           </div>
@@ -120,7 +120,7 @@
             <button class="tab" [class.active]="activeTab === 'history'" (click)="setTab('history')">
               <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
               Ingestion History
-              <span class="tab-count">{{ totalBatchesCount }}</span>
+              <span class="tab-count" *ngIf="!figuresMissing">{{ totalBatchesCount }}</span>
             </button>
             <button class="tab" [class.active]="activeTab === 'upload'" (click)="setTab('upload')">
               <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
@@ -155,9 +155,9 @@
           <div class="toolbar" *ngIf="activeTab === 'history'">
             <div class="search">
               <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-              <input type="text" [(ngModel)]="searchQuery" placeholder="Search by file name..." />
+              <input type="text" [(ngModel)]="searchQuery" (ngModelChange)="onHistorySearch()" placeholder="Search by file name..." />
             </div>
-            <select class="form-select-sm" [(ngModel)]="statusFilter" (change)="loadBatchHistory(); loadResumeBatches();">
+            <select class="form-select-sm" [(ngModel)]="statusFilter" (change)="reloadHistory()">
               <option value="">All Statuses</option>
               <option value="PROCESSING">Processing</option>
               <option value="COMPLETED">Completed</option>
@@ -187,15 +187,19 @@
           <div class="sub-tab-strip">
             <button class="sub-tab-btn" [class.active]="historySubTab === 'trackers'" (click)="setHistorySubTab('trackers')">
               <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
-              Candidate Trackers (.xlsx, .csv) ({{ recentTrackerBatches.length }})
+              Candidate Trackers (.xlsx, .csv) ({{ historyTotalCount }})
             </button>
             <button class="sub-tab-btn" [class.active]="historySubTab === 'resumes'" (click)="setHistorySubTab('resumes')">
               <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/></svg>
-              Resume Zip Archives (.zip) ({{ recentResumeBatches.length }})
+              Resume Zip Archives (.zip) ({{ resumeHistoryTotalCount }})
             </button>
           </div>
 
           <!-- 1A: TRACKERS TABLE -->
+          <div class="upload-error-banner load-failed" role="alert" *ngIf="historySubTab === 'trackers' && historyFailed">
+            <span>Could not load your uploads.</span>
+            <button type="button" class="btn-xs" data-action="retry" (click)="loadBatchHistory()">Retry</button>
+          </div>
           <div *ngIf="historySubTab === 'trackers'" class="table-wrap">
             <table class="data-table">
               <thead>
@@ -211,7 +215,7 @@
                 </tr>
               </thead>
               <tbody>
-                <tr *ngFor="let b of filteredTrackerBatches" (click)="selectHistoryBatch(b)" class="clickable-row">
+                <tr *ngFor="let b of recentTrackerBatches" (click)="selectHistoryBatch(b)" class="clickable-row">
                   <td>
                     <div class="file-name-cell">
                       <span class="file-badge">{{ getFileExtension(b.file_name) }}</span>
@@ -254,16 +258,21 @@
                     </button>
                   </td>
                 </tr>
-                <tr *ngIf="filteredTrackerBatches.length === 0">
+                <tr *ngIf="recentTrackerBatches.length === 0 && !historyFailed">
                   <td colspan="8" class="empty-table-msg">
                     No tracker batches found matching your search.
                   </td>
                 </tr>
               </tbody>
             </table>
+            <ng-container *ngTemplateOutlet="pager; context: { page: historyPage, pages: pagesOf(historyTotalCount), go: toHistoryPage }"></ng-container>
           </div>
 
           <!-- 1B: RESUME BATCHES TABLE -->
+          <div class="upload-error-banner load-failed" role="alert" *ngIf="historySubTab === 'resumes' && resumeHistoryFailed">
+            <span>Could not load your resume uploads.</span>
+            <button type="button" class="btn-xs" data-action="retry" (click)="loadResumeBatches()">Retry</button>
+          </div>
           <div *ngIf="historySubTab === 'resumes'" class="table-wrap">
             <table class="data-table">
               <thead>
@@ -279,7 +288,7 @@
                 </tr>
               </thead>
               <tbody>
-                <tr *ngFor="let rb of filteredResumeBatches" (click)="selectResumeHistoryBatch(rb)" class="clickable-row">
+                <tr *ngFor="let rb of recentResumeBatches" (click)="selectResumeHistoryBatch(rb)" class="clickable-row">
                   <td>
                     <div class="file-name-cell">
                       <span class="file-badge zip-badge">ZIP</span>
@@ -324,13 +333,14 @@
                     </button>
                   </td>
                 </tr>
-                <tr *ngIf="filteredResumeBatches.length === 0">
+                <tr *ngIf="recentResumeBatches.length === 0 && !resumeHistoryFailed">
                   <td colspan="8" class="empty-table-msg">
                     No resume archives found matching your criteria.
                   </td>
                 </tr>
               </tbody>
             </table>
+            <ng-container *ngTemplateOutlet="pager; context: { page: resumeHistoryPage, pages: pagesOf(resumeHistoryTotalCount), go: toResumeHistoryPage }"></ng-container>
           </div>
         </div>
 
@@ -612,7 +622,10 @@
 
               <app-import-review-grid *ngIf="previewReady" [previewId]="previewId" (countsChange)="onReviewCountsChange($event)"></app-import-review-grid>
 
-              <div *ngIf="importErrorMsg" class="upload-error-banner">{{ importErrorMsg }}</div>
+              <div *ngIf="importErrorMsg" class="upload-error-banner load-failed" role="alert">
+                <span>{{ importErrorMsg }}</span>
+                <button type="button" class="btn-xs" data-action="retry" *ngIf="previewCheckFailed" (click)="retryPreviewCheck()">Retry</button>
+              </div>
 
               <div *ngIf="showLeaveReviewConfirm" class="wiz-confirm" role="alertdialog" aria-labelledby="leaveReviewTitle">
                 <div>
@@ -640,6 +653,14 @@
             <!-- ============ STEP 4: IMPORT (live progress) ============ -->
             <section *ngIf="step === 'import'" class="wiz-panel" data-panel="import">
               <h3>Importing</h3>
+              <div class="upload-error-banner load-failed" role="alert" *ngIf="progressCheckFailed">
+                <span>Lost contact while checking progress. The import carries on.</span>
+                <button type="button" class="btn-xs" data-action="retry" (click)="retryProgressCheck()">Retry</button>
+              </div>
+              <div class="upload-error-banner load-failed" role="alert" *ngIf="resumeCheckFailed">
+                <span>Lost contact while checking the resumes.</span>
+                <button type="button" class="btn-xs" data-action="retry" (click)="retryResumeCheck()">Retry</button>
+              </div>
               <div *ngIf="currentResumeBatch" class="wiz-hint">
                 Resumes: {{ currentResumeBatch.matched_files }} matched, {{ currentResumeBatch.unmatched_files }} unmatched of {{ currentResumeBatch.total_files }}.
               </div>
@@ -688,6 +709,10 @@
         <div *ngIf="activeTab === 'live'" class="tab-pane">
           <!-- LIVE TRACKER VIEW -->
           <div *ngIf="currentTrackerBatch" class="live-monitor-section">
+            <div class="upload-error-banner load-failed" role="alert" *ngIf="progressCheckFailed">
+              <span>Lost contact while checking progress. The import carries on.</span>
+              <button type="button" class="btn-xs" data-action="retry" (click)="retryProgressCheck()">Retry</button>
+            </div>
             <div class="live-header">
               <div>
                 <div class="eyebrow">Spreadsheet Ingestion Monitor</div>
@@ -796,6 +821,10 @@
 
           <!-- LIVE RESUME BATCH VIEW -->
           <div *ngIf="currentResumeBatch" class="live-monitor-section" style="margin-top: 2rem;">
+            <div class="upload-error-banner load-failed" role="alert" *ngIf="resumeCheckFailed">
+              <span>Lost contact while checking the resumes.</span>
+              <button type="button" class="btn-xs" data-action="retry" (click)="retryResumeCheck()">Retry</button>
+            </div>
             <div class="live-header">
               <div>
                 <div class="eyebrow">Resume Archive AI Matcher</div>
@@ -857,11 +886,15 @@
             <div class="resolver-filters">
               <select class="form-select-sm" [(ngModel)]="selectedUnmatchedBatchFilter" (change)="loadUnmatchedResumes()">
                 <option value="">All Resume Batches</option>
-                <option *ngFor="let rb of recentResumeBatches" [value]="rb.id">{{ getDisplayFileName(rb.zip_file_name) }}</option>
+                <option *ngFor="let rb of latestResumeBatches" [value]="rb.id">{{ getDisplayFileName(rb.zip_file_name) }}</option>
               </select>
             </div>
           </div>
 
+          <div class="upload-error-banner load-failed" role="alert" *ngIf="unmatchedFailed">
+            <span>Could not load the unmatched resumes.</span>
+            <button type="button" class="btn-xs" data-action="retry" (click)="loadUnmatchedResumes(unmatchedPage)">Retry</button>
+          </div>
           <div class="unmatched-bulk-bar" *ngIf="unmatchedResumes.length">
             <span>Not in the sheet and not in the database? Tick the resumes that belong to new people.</span>
             <button type="button" class="btn-xs primary" data-test="create-people-selected"
@@ -913,12 +946,13 @@
               </div>
             </div>
 
-            <div *ngIf="unmatchedResumes.length === 0 && !isLoadingUnmatched" class="all-resolved-view">
+            <div *ngIf="unmatchedResumes.length === 0 && !isLoadingUnmatched && !unmatchedFailed" class="all-resolved-view">
               <svg viewBox="0 0 24 24" width="48" height="48" fill="none" stroke="currentColor" stroke-width="2" class="good-svg"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
               <h3>All Resumes Successfully Matched!</h3>
               <p>No unmatched resumes pending resolution in the system.</p>
             </div>
           </div>
+          <ng-container *ngTemplateOutlet="pager; context: { page: unmatchedPage, pages: pagesOf(unmatchedTotalCount), go: toUnmatchedPage }"></ng-container>
         </div>
 
         <!-- ==================================================================== -->
@@ -1037,7 +1071,7 @@
                   <label class="form-label">Filter by Specific Batch (Optional)</label>
                   <select class="form-select" [(ngModel)]="reportBatchFilter">
                     <option value="">All Upload Batches</option>
-                    <option *ngFor="let b of recentTrackerBatches" [value]="b.id">
+                    <option *ngFor="let b of latestTrackerBatches" [value]="b.id">
                       {{ getDisplayFileName(b.file_name) }} ({{ b.created_at | date:'shortDate' }})
                     </option>
                   </select>
@@ -1243,8 +1277,12 @@
               <span>Loading pending approval requests...</span>
             </div>
 
+            <div class="upload-error-banner load-failed" role="alert" *ngIf="approvalsFailed">
+              <span>Could not load the approval requests.</span>
+              <button type="button" class="btn-xs" data-action="retry" (click)="loadApprovalRequests(approvalPage)">Retry</button>
+            </div>
             <!-- Empty State -->
-            <div *ngIf="!isLoadingApprovals && approvalRequests.length === 0" class="empty-approvals-state">
+            <div *ngIf="!isLoadingApprovals && !approvalsFailed && approvalRequests.length === 0" class="empty-approvals-state">
               <div class="empty-icon">🛡️</div>
               <h4>No Approval Requests</h4>
               <p *ngIf="!approvalStatusFilter">All recruiter candidate reports have been reviewed and processed.</p>
@@ -1351,6 +1389,7 @@
                 </tbody>
               </table>
             </div>
+            <ng-container *ngTemplateOutlet="pager; context: { page: approvalPage, pages: pagesOf(approvalTotalCount), go: toApprovalPage }"></ng-container>
           </ng-container>
 
           <!-- ============================================== -->
@@ -1363,8 +1402,12 @@
               <span>Loading your report requests...</span>
             </div>
 
+            <div class="upload-error-banner load-failed" role="alert" *ngIf="myRequestsFailed">
+              <span>Could not load your report requests.</span>
+              <button type="button" class="btn-xs" data-action="retry" (click)="loadMyApprovalRequests()">Retry</button>
+            </div>
             <!-- Empty State -->
-            <div *ngIf="!isLoadingMyRequests && filteredMyApprovalRequests.length === 0" class="empty-approvals-state">
+            <div *ngIf="!isLoadingMyRequests && !myRequestsFailed && filteredMyApprovalRequests.length === 0" class="empty-approvals-state">
               <div class="empty-icon">📊</div>
               <h4>No Report Requests Found</h4>
               <p *ngIf="!approvalStatusFilter">
@@ -1564,3 +1607,11 @@
     </div>
   </main>
 </div>
+
+<ng-template #pager let-page="page" let-pages="pages" let-go="go">
+  <nav class="list-pager" *ngIf="pages > 1" aria-label="Pages">
+    <button type="button" class="btn-xs" data-action="previous-page" [disabled]="page <= 1" (click)="go(page - 1)">Previous</button>
+    <span>Page {{ page }} of {{ pages }}</span>
+    <button type="button" class="btn-xs" data-action="next-page" [disabled]="page >= pages" (click)="go(page + 1)">Next</button>
+  </nav>
+</ng-template>

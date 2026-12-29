@@ -412,10 +412,13 @@ export class RecruiterWorkflowBulkImportService {
   /**
    * Retrieves paginated list of historic UploadBatch records.
    */
-  getBatches(statusFilter?: string, page: number = 1): Observable<PaginatedResponse<UploadBatchDetail>> {
+  getBatches(statusFilter?: string, page: number = 1, search?: string): Observable<PaginatedResponse<UploadBatchDetail>> {
     let params = new HttpParams().set('page', page.toString());
     if (statusFilter) {
       params = params.set('status', statusFilter);
+    }
+    if (search) {
+      params = params.set('q', search);
     }
     return this.http.get<PaginatedResponse<UploadBatchDetail>>(`${this.baseUrl}batches/`, { params });
   }
@@ -476,10 +479,13 @@ export class RecruiterWorkflowBulkImportService {
   /**
    * Retrieves paginated list of ResumeBatch records.
    */
-  getResumeBatches(statusFilter?: string, page: number = 1): Observable<PaginatedResponse<ResumeBatchDetail>> {
+  getResumeBatches(statusFilter?: string, page: number = 1, search?: string): Observable<PaginatedResponse<ResumeBatchDetail>> {
     let params = new HttpParams().set('page', page.toString());
     if (statusFilter) {
       params = params.set('status', statusFilter);
+    }
+    if (search) {
+      params = params.set('q', search);
     }
     return this.http.get<PaginatedResponse<ResumeBatchDetail>>(`${this.baseUrl}resume/batches/`, { params });
   }

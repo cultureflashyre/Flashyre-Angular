@@ -1,3 +1,4 @@
+import { fakeAsync, tick } from '@angular/core/testing';
 import { of, throwError, Subject, BehaviorSubject } from 'rxjs';
 import { Router, ActivatedRoute } from '@angular/router';
 import { RecruiterWorkflowBulkImportComponent } from './recruiter-workflow-bulk-import.component';
@@ -56,7 +57,7 @@ describe('RecruiterWorkflowBulkImportComponent import wizard', () => {
     api = jasmine.createSpyObj('RecruiterWorkflowBulkImportService', [
       'previewHeaders', 'createPreview', 'listPreviews', 'getPreview', 'pollPreview', 'discardPreview', 'executePreview', 'downloadProblems', 'downloadTemplate',
       'pollBatchProgress', 'pollResumeBatchProgress', 'uploadResumeZip', 'getBatches', 'getResumeBatches',
-      'getBatchErrors',
+      'getBatchErrors', 'getUnmatchedResumes', 'getApprovalRequests', 'getMyApprovalRequests', 'getRecruitersList',
     ]);
     (api as any).uploadProgress = new BehaviorSubject<number | null>(null);
     api.getBatches.and.returnValue(of({ count: 0, next: null, previous: null, results: [] }));
@@ -568,4 +569,109 @@ describe('RecruiterWorkflowBulkImportComponent import wizard', () => {
     c.searchCandidates('asha');
     expect(people).toHaveBeenCalledWith({ status: 'complete', pick: true, q: 'asha' });
   });
+
+  describe('history, lists and checks that fail', () => {
+    const page = (count: number, results: any[]) => of({ count, next: null, previous: null, results });
+    const boom = () => throwError(() => new Error('down'));
+
+    it('turns the pages of each history list on its own', () => {
+      api.getBatches.and.returnValue(page(45, [batch({})]));
+      api.getResumeBatches.and.returnValue(page(21, []));
+      c.loadBatchHistory();
+      c.loadResumeBatches();
+      expect(c.pagesOf(c.historyTotalCount)).toBe(3);
+      c.goToHistoryPage(3);
+      expect(api.getBatches).toHaveBeenCalledWith(undefined, 3, undefined);
+      c.goToResumeHistoryPage(2);
+      expect(api.getResumeBatches).toHaveBeenCalledWith(undefined, 2, undefined);
+      expect(c.historyPage).toBe(3);
+    });
+
+    it('asks the server for file names, from page one, once typing stops', fakeAsync(() => {
+      api.getRecruitersList.and.returnValue(of([]));
+      api.getMyApprovalRequests.and.returnValue(of([]));
+      (c as any).approvalNotificationService.unreadCount = of(0);
+      api.getUnmatchedResumes.and.returnValue(page(0, []));
+      c.ngOnInit();
+      c.historyPage = 3;
+      api.getBatches.calls.reset();
+      c.searchQuery = 'pu';
+      c.onHistorySearch();
+      c.searchQuery = ' pune ';
+      c.onHistorySearch();
+      tick(300);
+      expect(api.getBatches.calls.allArgs()).toEqual([[undefined, 1, 'pune']]);
+      expect(api.getResumeBatches).toHaveBeenCalledWith(undefined, 1, 'pune');
+      c.ngOnDestroy();
+    }));
+
+    it('stays loading when a newer request replaces an older one, and ends on a page that exists', () => {
+      api.getUnmatchedResumes.and.returnValue(new Subject<any>());
+      c.loadUnmatchedResumes();
+      c.loadUnmatchedResumes();
+      expect(c.isLoadingUnmatched).toBeTrue();
+      api.getUnmatchedResumes.and.returnValue(page(20, [{}]));
+      c.loadUnmatchedResumes(2);
+      expect(c.unmatchedPage).toBe(1);
+    });
+
+    it('keeps the header figures and the batch pickers while the list is searched or paged', () => {
+      api.getBatches.and.returnValue(page(45, [batch({ success_rows: 7 })]));
+      c.loadBatchHistory();
+      api.getBatches.and.returnValue(page(1, []));
+      c.searchQuery = 'zzz';
+      c.loadBatchHistory();
+      expect(c.totalImportedCandidates).toBe(7);
+      expect(c.latestTrackerBatches.length).toBe(1);
+      expect(c.totalBatchesCount).toBe(45);
+    });
+
+    it('says so when a list cannot be loaded, and clears it when it can', () => {
+      api.getBatches.and.returnValue(boom());
+      api.getResumeBatches.and.returnValue(boom());
+      api.getUnmatchedResumes.and.returnValue(boom());
+      c.loadBatchHistory();
+      c.loadResumeBatches();
+      c.loadUnmatchedResumes();
+      expect([c.historyFailed, c.resumeHistoryFailed, c.unmatchedFailed]).toEqual([true, true, true]);
+      api.getBatches.and.returnValue(page(0, []));
+      c.loadBatchHistory();
+      expect(c.historyFailed).toBeFalse();
+    });
+
+    it('says so when the approval lists cannot be loaded', () => {
+      api.getApprovalRequests.and.returnValue(boom());
+      api.getMyApprovalRequests.and.returnValue(boom());
+      c.loadApprovalRequests(1);
+      c.loadMyApprovalRequests();
+      expect([c.approvalsFailed, c.myRequestsFailed]).toEqual([true, true]);
+    });
+
+    it('offers Retry when progress checks keep failing', () => {
+      api.pollBatchProgress.and.returnValue(boom());
+      c.trackBatchProgress('job-1');
+      expect(c.progressCheckFailed).toBeTrue();
+      api.pollBatchProgress.and.returnValue(of(batch({ status: 'PROCESSING' })));
+      c.retryProgressCheck();
+      expect(api.pollBatchProgress).toHaveBeenCalledWith('job-1', 2000);
+      expect(c.progressCheckFailed).toBeFalse();
+    });
+
+    it('drops the warning when another batch is opened', () => {
+      c.progressCheckFailed = true;
+      c.selectHistoryBatch(batch({}));
+      expect(c.progressCheckFailed).toBeFalse();
+    });
+
+    it('offers Retry for the resume check on its own', () => {
+      api.pollResumeBatchProgress.and.returnValue(boom());
+      c.trackResumeBatchProgress('r-1');
+      expect([c.resumeCheckFailed, c.progressCheckFailed]).toEqual([true, false]);
+      api.pollResumeBatchProgress.and.returnValue(of());
+      c.retryResumeCheck();
+      expect(api.pollResumeBatchProgress).toHaveBeenCalledWith('r-1', 2000);
+      expect(c.resumeCheckFailed).toBeFalse();
+    });
+  });
 });
+
