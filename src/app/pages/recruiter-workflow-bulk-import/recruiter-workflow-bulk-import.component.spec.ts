@@ -1,4 +1,4 @@
-import { of, throwError, Subject } from 'rxjs';
+import { of, throwError, Subject, BehaviorSubject } from 'rxjs';
 import { Router, ActivatedRoute } from '@angular/router';
 import { RecruiterWorkflowBulkImportComponent } from './recruiter-workflow-bulk-import.component';
 import {
@@ -58,6 +58,7 @@ describe('RecruiterWorkflowBulkImportComponent import wizard', () => {
       'pollBatchProgress', 'pollResumeBatchProgress', 'uploadResumeZip', 'getBatches', 'getResumeBatches',
       'getBatchErrors',
     ]);
+    (api as any).uploadProgress = new BehaviorSubject<number | null>(null);
     api.getBatches.and.returnValue(of({ count: 0, next: null, previous: null, results: [] }));
     api.getResumeBatches.and.returnValue(of({ count: 0, next: null, previous: null, results: [] }));
     api.previewHeaders.and.returnValue(of(headerResponse(GOOD_MAPPING)));
@@ -186,6 +187,80 @@ describe('RecruiterWorkflowBulkImportComponent import wizard', () => {
       c.deleteTrackerBatchItem(item(), click());
       expect(c.alertMessage).toBe('This import is still running.');
       expect(c.showAlert).toBeTrue();
+    });
+  });
+
+  describe('one progress bar', () => {
+    it('is absent while nothing is being worked on', () => {
+      expect(c.work).toBeNull();
+    });
+
+    it('shows the percent sent, then reading the columns', () => {
+      api.previewHeaders.and.returnValue(new Subject<HeaderPreviewResponse>());
+      c.continueFromUpload();
+      api.uploadProgress.next(40);
+      expect(c.work).toEqual(jasmine.objectContaining({ step: 'Uploading', percent: 40, skeleton: true }));
+      api.uploadProgress.next(null);
+      expect(c.work).toEqual(jasmine.objectContaining({ step: 'Reading', percent: null, skeleton: true }));
+    });
+
+    it('shows that the rows are being read while the sheet is prepared', () => {
+      api.createPreview.and.returnValue(new Subject<any>());
+      c.continueFromUpload();
+      c.continueFromMap();
+      expect(c.work).toEqual(jasmine.objectContaining({ step: 'Reading', percent: null, skeleton: true }));
+    });
+
+    it('shows how much of a large sheet is read, then checked', () => {
+      c.step = 'review';
+      c.previewSummary = { id: 'p', status: 'reading', read_percent: 35, rows_read: 900 } as any;
+      expect(c.work).toEqual(jasmine.objectContaining({ step: 'Reading', percent: 35, detail: '900 rows so far' }));
+      c.previewSummary = { id: 'p', status: 'checking', rows_read: 800, rows_checked: 200 } as any;
+      expect(c.work).toEqual(jasmine.objectContaining({ step: 'Checking', percent: 25, detail: '200 of 800 rows' }));
+      c.previewSummary = { id: 'p', status: 'ready' } as any;
+      expect(c.work).toBeNull();
+    });
+
+    it('shows rows imported out of the total, without a skeleton', () => {
+      c.step = 'import';
+      c.currentTrackerBatch = batch({ status: 'PENDING', success_rows: 0, progress_percentage: 0 });
+      expect(c.work).toEqual(jasmine.objectContaining({ step: 'Importing', percent: 0, detail: 'Waiting to start', skeleton: false }));
+      c.currentTrackerBatch = batch({ status: 'PROCESSING', success_rows: 3, progress_percentage: 60 });
+      expect(c.work).toEqual(jasmine.objectContaining({ step: 'Importing', percent: 60, detail: '3 of 5 rows' }));
+    });
+  });
+
+  describe('coming back to the page', () => {
+    const running = (owner: string) => of({
+      count: 1, next: null, previous: null,
+      results: [batch({ id: 'job-9', status: 'PROCESSING', uploaded_by_id: owner, progress_percentage: 20 })],
+    });
+
+    beforeEach(() => {
+      c.selectedTrackerFile = null;
+      c.currentUserId = 'me';
+    });
+
+    it('follows my import that is still running', () => {
+      api.getBatches.and.returnValue(running('me'));
+      api.pollBatchProgress.and.returnValue(new Subject<UploadBatchDetail>());
+      c.loadBatchHistory();
+      expect(c.step).toBe('import');
+      expect(c.resultsJobId).toBe('job-9');
+      expect(api.pollBatchProgress).toHaveBeenCalledWith('job-9', 2000);
+    });
+
+    it('leaves another person\'s import alone', () => {
+      api.getBatches.and.returnValue(running('someone-else'));
+      c.loadBatchHistory();
+      expect(c.step).toBe('upload');
+    });
+
+    it('does not interrupt a new upload', () => {
+      api.getBatches.and.returnValue(running('me'));
+      c.selectedTrackerFile = file;
+      c.loadBatchHistory();
+      expect(c.step).toBe('upload');
     });
   });
 

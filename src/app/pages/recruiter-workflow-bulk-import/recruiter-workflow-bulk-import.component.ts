@@ -259,9 +259,41 @@ export class RecruiterWorkflowBulkImportComponent implements OnInit, OnDestroy {
     return this.myApprovalRequests.filter(r => r.status === this.approvalStatusFilter);
   }
 
-  /** Percent of the chosen file sent so far; null when nothing is being sent. */
-  get uploadProgress$() {
-    return this.bulkImportService.uploadProgress;
+  /** The one progress bar of the wizard: what is being worked on now, or null. */
+  get work(): { step: string; percent: number | null; detail: string; skeleton: boolean } | null {
+    const wait = (step: string, percent: number | null, detail: string) => ({ step, percent, detail, skeleton: true });
+    if (this.isPreviewingHeaders || this.isCreatingPreview) {
+      const sent = this.bulkImportService.uploadProgress.value;
+      if (sent !== null) { return wait('Uploading', sent, 'Sending your file'); }
+      return wait('Reading', null, this.isCreatingPreview ? 'Reading your rows' : 'Reading the columns');
+    }
+    const sheet = this.previewSummary;
+    if (this.step === 'review' && sheet?.status === 'reading') {
+      return wait('Reading', sheet.read_percent || 0, `${sheet.rows_read || 0} rows so far`);
+    }
+    if (this.step === 'review' && sheet?.status === 'checking') {
+      const checked = sheet.rows_checked || 0;
+      const total = sheet.rows_read || 0;
+      return wait('Checking', total ? Math.round((100 * checked) / total) : 0, `${checked} of ${total} rows`);
+    }
+    if (this.step !== 'import') { return null; }
+    const job = this.currentTrackerBatch;
+    const detail = !job ? 'Starting...'
+      : job.status === 'PENDING' ? 'Waiting to start'
+      : `${job.success_rows + job.failed_rows} of ${job.total_rows || this.importRowCount} rows`;
+    return { step: 'Importing', percent: this.getProgressPercentage(job), detail, skeleton: false };
+  }
+
+  private checkedForRunningImport = false;
+
+  /** Coming back to the page while my own import runs: show its progress again. */
+  private followRunningImport(batches: UploadBatchDetail[]): void {
+    if (this.checkedForRunningImport) { return; }
+    this.checkedForRunningImport = true;
+    if (this.step !== 'upload' || this.selectedTrackerFile || !this.currentUserId) { return; }
+    const running = batches.find(b => (b.status === 'PENDING' || b.status === 'PROCESSING')
+      && String(b.uploaded_by_id) === this.currentUserId);
+    if (running) { this.startWizardImport(running.id, running); }
   }
 
   constructor(
@@ -1415,6 +1447,7 @@ export class RecruiterWorkflowBulkImportComponent implements OnInit, OnDestroy {
         next: (res) => {
           this.recentTrackerBatches = res.results;
           this.historyTotalCount = res.count;
+          this.followRunningImport(res.results);
         },
         error: (err) => {
           console.error('Failed to load tracker batch history:', err);

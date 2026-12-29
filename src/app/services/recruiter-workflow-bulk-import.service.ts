@@ -244,6 +244,8 @@ export interface ImportPreviewSummary {
   status?: PreviewStatus;
   rows_read?: number;
   rows_checked?: number;
+  /** Percent of the file read, while the status is 'reading'. */
+  read_percent?: number;
   error?: string;
   previews?: ImportPreviewSummary[];
   skipped_sheets?: { sheet: string; reason: string }[];

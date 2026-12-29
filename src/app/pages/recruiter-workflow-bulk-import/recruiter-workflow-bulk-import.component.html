@@ -352,6 +352,25 @@
               (stepSelect)="requestStep($event)">
             </app-import-wizard-stepper>
 
+            <ng-container *ngIf="work as w">
+              <div class="progress-card" data-note="work-progress">
+                <div class="progress-labels">
+                  <span class="current-step"><strong>{{ w.step }}</strong> · {{ w.detail }}</span>
+                  <span class="progress-pct" *ngIf="w.percent !== null">{{ w.percent }}%</span>
+                </div>
+                <div class="progress-track" role="progressbar" [attr.aria-label]="w.step"
+                  aria-valuemin="0" aria-valuemax="100" [attr.aria-valuenow]="w.percent">
+                  <div class="progress-fill" [class.unknown]="w.percent === null" [style.width.%]="w.percent"></div>
+                </div>
+              </div>
+              <div class="skeleton-review" data-note="skeleton" aria-hidden="true" *ngIf="w.skeleton">
+                <div class="skeleton-pills"><span class="skeleton-bar" *ngFor="let i of [1, 2, 3, 4]"></span></div>
+                <div class="skeleton-row" *ngFor="let i of [1, 2, 3, 4, 5, 6]">
+                  <span class="skeleton-bar" *ngFor="let j of [1, 2, 3, 4]"></span>
+                </div>
+              </div>
+            </ng-container>
+
             <!-- ============ STEP 1: UPLOAD ============ -->
             <section *ngIf="step === 'upload'" class="wiz-panel" data-panel="upload">
               <h3>Upload</h3>
@@ -477,7 +496,7 @@
                   [disabled]="(!selectedTrackerFile && !hasResumeFiles) || isUploadingResumes || isPreviewingHeaders"
                   (click)="continueFromUpload()">
                   <span *ngIf="isPreviewingHeaders || isUploadingResumes" class="btn-spinner"></span>
-                  {{ isPreviewingHeaders ? ((uploadProgress$ | async) != null ? 'Uploading ' + (uploadProgress$ | async) + '%...' : 'Reading columns...') : (isUploadingResumes ? 'Uploading Resumes...' : (selectedTrackerFile ? 'Continue' : 'Upload resumes')) }}
+                  {{ isPreviewingHeaders ? 'Please wait...' : (isUploadingResumes ? 'Uploading Resumes...' : (selectedTrackerFile ? 'Continue' : 'Upload resumes')) }}
                 </button>
               </div>
             </section>
@@ -566,7 +585,7 @@
                 <button type="button" class="btn primary" data-action="continue-map"
                   [disabled]="!canContinueFromMap" (click)="continueFromMap()">
                   <span *ngIf="isCreatingPreview" class="btn-spinner"></span>
-                  {{ isCreatingPreview ? 'Checking rows...' : 'Continue' }}
+                  {{ isCreatingPreview ? 'Please wait...' : 'Continue' }}
                 </button>
               </div>
             </section>
@@ -588,10 +607,7 @@
                 Sheet '{{ s.sheet }}' is left out: {{ s.reason }}
               </div>
 
-              <div class="progress-card" data-note="preview-progress" role="status" *ngIf="previewPending && previewSummary">
-                <p>{{ previewProgress(previewSummary) }}</p>
-                <p class="wiz-hint">You can leave this page. The sheet will be waiting on the Upload step.</p>
-              </div>
+              <p class="wiz-hint" data-note="preview-progress" *ngIf="previewPending">You can leave this page. The sheet will be waiting on the Upload step.</p>
               <div class="upload-error-banner" *ngIf="previewSummary?.status === 'failed'">{{ previewSummary?.error }}</div>
 
               <app-import-review-grid *ngIf="previewReady" [previewId]="previewId" (countsChange)="onReviewCountsChange($event)"></app-import-review-grid>
@@ -624,18 +640,6 @@
             <!-- ============ STEP 4: IMPORT (live progress) ============ -->
             <section *ngIf="step === 'import'" class="wiz-panel" data-panel="import">
               <h3>Importing</h3>
-              <div class="progress-card">
-                <div class="progress-labels">
-                  <span class="current-step" *ngIf="currentTrackerBatch">
-                    {{ currentTrackerBatch.success_rows + currentTrackerBatch.failed_rows }} of {{ currentTrackerBatch.total_rows || importRowCount }} rows
-                  </span>
-                  <span class="current-step" *ngIf="!currentTrackerBatch">Starting...</span>
-                  <span class="progress-pct">{{ getProgressPercentage(currentTrackerBatch) }}%</span>
-                </div>
-                <div class="progress-track">
-                  <div class="progress-fill" [style.width.%]="getProgressPercentage(currentTrackerBatch)"></div>
-                </div>
-              </div>
               <div *ngIf="currentResumeBatch" class="wiz-hint">
                 Resumes: {{ currentResumeBatch.matched_files }} matched, {{ currentResumeBatch.unmatched_files }} unmatched of {{ currentResumeBatch.total_files }}.
               </div>
