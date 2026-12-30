@@ -950,34 +950,61 @@ describe('JobMatchingScoreComponent - Enterprise Test Matrix (60+ Scenarios)', (
       expect(ids()).toEqual([2, 1, 3]);
     });
 
-    it('adds the next thirty under those loaded, without repeating anyone', () => {
+    const next = (): HTMLButtonElement => fixture.nativeElement.querySelector('.page-next');
+    const prev = (): HTMLButtonElement => fixture.nativeElement.querySelector('.page-prev');
+
+    it('shows one page of rows at a time, with Previous and Next', () => {
       open(page([row(3), row(2)], { has_more: true }));
-      expect(text()).toContain('Sorting and counts cover the candidates loaded so far.');
-      expect(component.totalCandidates).toBe(45);
-      mockJobScoreService.getMatchingScores.and.returnValue(page([row(2), row(1)]));
-      more().click();
+      expect(text()).toContain('Sorting and the match counts cover this page.');
+      expect(prev().disabled).toBeTrue();
+      expect(text()).toContain('Showing 1–2 of 45 candidates');
+
+      mockJobScoreService.getMatchingScores.and.returnValue(page([row(1)]));
+      next().click();
       fixture.detectChanges();
       expect(mockJobScoreService.getMatchingScores).toHaveBeenCalledWith(10, 2, '');
-      expect(ids()).toEqual([3, 2, 1]);
-      expect(more()).toBeNull();
-      expect(text()).not.toContain('loaded so far');
+      expect(ids()).toEqual([1]);
+      expect(text()).toContain('Showing 31–31 of 45 candidates');
+      expect(text()).toContain('Page 2');
+      expect(next().disabled).toBeTrue();
+
+      mockJobScoreService.getMatchingScores.and.returnValue(page([row(3), row(2)], { has_more: true }));
+      prev().click();
+      fixture.detectChanges();
+      expect(mockJobScoreService.getMatchingScores).toHaveBeenCalledWith(10, 1, '');
+      expect(ids()).toEqual([3, 2]);
     });
 
-    it('cannot ask for the next page twice, and keeps the list if it fails', () => {
+    it('has no page buttons when everyone fits on one page', () => {
+      open(page([row(1)]));
+      expect(next()).toBeNull();
+    });
+
+    it('cannot turn two pages at once, and stays on the page if it fails', () => {
       open(page([row(1)], { has_more: true }));
       const request = new Subject<any>();
       mockJobScoreService.getMatchingScores.calls.reset();
       mockJobScoreService.getMatchingScores.and.returnValue(request);
-      more().click();
+      next().click();
       fixture.detectChanges();
-      expect(more().disabled).toBeTrue();
-      component.loadMore();
+      expect(next().disabled).toBeTrue();
+      component.goToPage(2);
       expect(mockJobScoreService.getMatchingScores).toHaveBeenCalledTimes(1);
       request.error({ status: 500 });
       fixture.detectChanges();
-      expect(text()).toContain('Could not load more candidates');
+      expect(text()).toContain('Could not load that page');
       expect(ids()).toEqual([1]);
-      expect(more().disabled).toBeFalse();
+      expect(text()).toContain('Page 1');
+      expect(next().disabled).toBeFalse();
+    });
+
+    it('stays where it is when the next page turns out to be empty', () => {
+      open(page([row(1)], { has_more: true }));
+      mockJobScoreService.getMatchingScores.and.returnValue(page([]));
+      next().click();
+      fixture.detectChanges();
+      expect(ids()).toEqual([1]);
+      expect(component.hasMore).toBeFalse();
     });
 
     it('ignores a late answer for the job picked before', () => {
@@ -1084,9 +1111,9 @@ describe('JobMatchingScoreComponent - Enterprise Test Matrix (60+ Scenarios)', (
       expect(text()).toContain('Added by Omar K');
     });
 
-    it('searches and loads more inside the Needs info tab', fakeAsync(() => {
+    it('searches and turns pages inside the Needs info tab', fakeAsync(() => {
       openNeedsInfo([waiting()], { has_more: true });
-      more().click();
+      (fixture.nativeElement.querySelector('.page-next') as HTMLButtonElement).click();
       expect(mockJobScoreService.getMatchingScores).toHaveBeenCalledWith(10, 2, '', true);
       component.searchQuery = 'ravi';
       component.onSearchChange();

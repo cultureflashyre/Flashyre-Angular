@@ -30,9 +30,9 @@ export class JobMatchingScoreComponent implements OnInit {
   hasMore = false;
   needsInfoCount = 0; // People in Needs info, who are not scored
   activeSearch = ''; // The search the loaded list answers
-  isLoadingMore = false;
-  loadMoreError = '';
-  private loadedPages = 0;
+  isPaging = false;
+  pageError = '';
+  currentPage = 1; // All candidates and Needs info show one page at a time
   private listRequest?: Subscription;
   private topRequest?: Subscription;
 
@@ -240,7 +240,7 @@ export class JobMatchingScoreComponent implements OnInit {
         this.needsSkills = !!data.needs_skills;
         this.aiUnavailable = !!data.ai_unavailable;
         this.activeSearch = search;
-        this.loadedPages = 1;
+        this.currentPage = 1;
         this.computeStats();
         this.applyFilters();
         this.isLoading = false;
@@ -259,9 +259,9 @@ export class JobMatchingScoreComponent implements OnInit {
     clearTimeout(this.busyTimer);
     this.isServerBusy = false;
     this.isLoading = showLoading;
-    this.isLoadingMore = false;
+    this.isPaging = false;
     this.errorMessage = '';
-    this.loadMoreError = '';
+    this.pageError = '';
     this.generateErrors = {};
     this.generatingIds.clear();
   }
@@ -386,38 +386,50 @@ export class JobMatchingScoreComponent implements OnInit {
   }
 
   get canShowMore(): boolean {
-    return this.view === 'top' ? this.shownCount < this.candidatesScores.length : this.hasMore;
+    return this.view === 'top' && this.shownCount < this.candidatesScores.length;
   }
 
+  // The next rows of the best 100, which are all here already
   loadMore() {
-    if (this.view === 'top') {
-      this.shownCount += this.pageSize;
-      return;
-    }
-    if (!this.selectedJobId || !this.hasMore || this.isLoadingMore) return;
-    this.isLoadingMore = true;
-    this.loadMoreError = '';
-    const page = this.loadedPages + 1;
+    this.shownCount += this.pageSize;
+  }
+
+  get hasPages(): boolean {
+    return this.view !== 'top' && (this.currentPage > 1 || this.hasMore);
+  }
+
+  // Which rows are on screen: "1–30" of a page, or how many of the best 100
+  get shownLabel(): string {
+    const shown = this.visibleCandidates.length;
+    if (this.view === 'top' || !shown) return `${shown}`;
+    const before = (this.currentPage - 1) * this.pageSize;
+    return `${before + 1}–${before + shown}`;
+  }
+
+  goToPage(page: number) {
+    if (!this.selectedJobId || page < 1 || this.isPaging) return;
+    this.isPaging = true;
+    this.pageError = '';
 
     this.listRequest = this.jobScoreService.getMatchingScores(
       this.selectedJobId, page, this.activeSearch, ...this.needsOnly()).subscribe({
       next: (res) => {
-        // someone added meanwhile pushes a row already shown onto this page
-        const shown = new Set(this.allCandidatesScores.map(c => this.rowKey(c)));
-        const rows = this.cleanRows(res.candidates || []).filter(c => !shown.has(this.rowKey(c)));
-        this.allCandidatesScores = [...this.allCandidatesScores, ...rows];
+        this.isPaging = false;
+        this.hasMore = !!res.has_more;
+        // nobody left there, say after a merge: keep what is on screen
+        if (!res.candidates?.length && page > this.currentPage) return;
+        this.allCandidatesScores = this.cleanRows(res.candidates || []);
         this.totalCandidates = res.total_candidates ?? this.totalCandidates;
         this.totalCapped = !!res.total_capped;
-        this.hasMore = !!res.has_more;
-        this.loadedPages = page;
+        this.currentPage = page;
         this.computeStats();
         this.applyFilters();
-        this.isLoadingMore = false;
+        document.querySelector('.results-bar')?.scrollIntoView({ block: 'start' });
       },
       error: (err) => {
-        console.error('Error loading more candidates:', err);
-        this.loadMoreError = 'Could not load more candidates. Please try again.';
-        this.isLoadingMore = false;
+        console.error('Error loading the page:', err);
+        this.pageError = 'Could not load that page. Please try again.';
+        this.isPaging = false;
       }
     });
   }

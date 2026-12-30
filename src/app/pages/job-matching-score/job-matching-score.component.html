@@ -34,7 +34,7 @@
         <div class="head-left">
           <div class="eyebrow">Insights · AI Analysis</div>
           <h1>Job Matching Scores</h1>
-          <p>Ranked candidates based on semantic skills, experience, and location fit using AI.</p>
+          <p>Candidates ranked by how well their skills, experience and location fit the job.</p>
         </div>
       </div>
 
@@ -164,7 +164,7 @@
           <div class="card-head">
             <div class="card-title-area">
               <h3 class="card-title">Ranked Candidates</h3>
-              <p class="card-subtitle">{{ view === 'top' ? 'Best matches first' : view === 'needs' ? 'Latest added first. Add the missing details for a full score.' : 'Latest added first, each with its AI match score' }}</p>
+              <p class="card-subtitle">{{ view === 'top' ? 'Best matches first' : view === 'needs' ? 'Latest added first. Add the missing details for a full score.' : 'Latest added first, each with its match score' }}</p>
             </div>
             <div class="toolbar">
               <div class="search">
@@ -184,8 +184,8 @@
           </div>
 
           <div class="results-bar">
-            <div class="results-text">Showing <strong>{{ visibleCandidates.length }}</strong> of <strong>{{ view === 'top' ? candidatesScores.length : totalLabel }}</strong> candidates<span *ngIf="activeSearch"> matching “{{ activeSearch }}”</span></div>
-            <div class="list-note" *ngIf="view !== 'top' && hasMore">Sorting and counts cover the candidates loaded so far.</div>
+            <div class="results-text">Showing <strong>{{ shownLabel }}</strong> of <strong>{{ view === 'top' ? candidatesScores.length : totalLabel }}</strong> candidates<span *ngIf="activeSearch"> matching “{{ activeSearch }}”</span></div>
+            <div class="list-note" *ngIf="hasPages">Sorting and the match counts cover this page.</div>
           </div>
 
           <ng-container *ngIf="candidatesScores.length > 0; else noMatches">
@@ -493,11 +493,19 @@
             </div>
 
             <div class="load-more" *ngIf="canShowMore">
-              <span class="pending-error" role="alert" *ngIf="loadMoreError">{{ loadMoreError }}</span>
-              <button type="button" class="btn load-more-btn" (click)="loadMore()" [disabled]="isLoadingMore">
-                {{ isLoadingMore ? 'Loading...' : 'Load next ' + pageSize }}
-              </button>
+              <button type="button" class="btn load-more-btn" (click)="loadMore()">Load next {{ pageSize }}</button>
             </div>
+
+            <nav class="load-more" aria-label="Pages" *ngIf="hasPages">
+              <span class="pending-error" role="alert" *ngIf="pageError">{{ pageError }}</span>
+              <div class="pager">
+                <button type="button" class="btn page-prev" (click)="goToPage(currentPage - 1)"
+                  [disabled]="isPaging || currentPage === 1">Previous</button>
+                <span class="results-text" role="status">{{ isPaging ? 'Loading...' : 'Page ' + currentPage }}</span>
+                <button type="button" class="btn page-next" (click)="goToPage(currentPage + 1)"
+                  [disabled]="isPaging || !hasMore">Next</button>
+              </div>
+            </nav>
           </ng-container>
 
           <!-- No Matches (from search) -->
