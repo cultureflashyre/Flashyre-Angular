@@ -931,6 +931,14 @@ describe('JobMatchingScoreComponent - Enterprise Test Matrix (60+ Scenarios)', (
       fixture.detectChanges();
     }
 
+    it('shows that a search stopped counting', () => {
+      open(page([row(1)], { total_candidates: 10000, total_capped: true }));
+      expect(text()).toContain('of 10,000+ candidates');
+      open(page([row(1)]));
+      expect(text()).not.toContain('10,000+');
+      expect(text()).toContain('of 45 candidates');
+    });
+
     it('keeps the order received, latest first, until a score sort is chosen', () => {
       open(page([row(2, 40), row(1, 90), row(3, 60)]));
       expect(ids()).toEqual([2, 1, 3]);

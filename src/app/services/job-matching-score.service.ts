@@ -63,6 +63,7 @@ export interface JobMatchingResponse {
     client_name: string;
     needs_skills?: boolean;
     total_candidates: number; // all who match the search, not only this page
+    total_capped?: boolean; // there are more: a search stops counting here
     page: number;
     page_size: number;
     has_more: boolean;

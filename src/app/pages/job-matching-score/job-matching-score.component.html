@@ -90,7 +90,7 @@
           </div>
           <div>
             <div class="stat-label">Total Matched</div>
-            <div class="stat-value">{{ totalCandidates }}</div>
+            <div class="stat-value">{{ totalLabel }}</div>
           </div>
         </div>
         <div class="stat">
@@ -184,7 +184,7 @@
           </div>
 
           <div class="results-bar">
-            <div class="results-text">Showing <strong>{{ visibleCandidates.length }}</strong> of <strong>{{ view === 'top' ? candidatesScores.length : totalCandidates }}</strong> candidates<span *ngIf="activeSearch"> matching “{{ activeSearch }}”</span></div>
+            <div class="results-text">Showing <strong>{{ visibleCandidates.length }}</strong> of <strong>{{ view === 'top' ? candidatesScores.length : totalLabel }}</strong> candidates<span *ngIf="activeSearch"> matching “{{ activeSearch }}”</span></div>
             <div class="list-note" *ngIf="view !== 'top' && hasMore">Sorting and counts cover the candidates loaded so far.</div>
           </div>
 

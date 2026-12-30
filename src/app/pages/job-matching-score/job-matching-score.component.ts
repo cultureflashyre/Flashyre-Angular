@@ -26,6 +26,7 @@ export class JobMatchingScoreComponent implements OnInit {
   allCandidatesScores: any[] = []; // Loaded so far, latest added first
   candidatesScores: any[] = []; // The same, in the chosen order
   totalCandidates = 0; // All who match, loaded or not
+  totalCapped = false; // a search for a common word stops counting at totalCandidates
   hasMore = false;
   needsInfoCount = 0; // People in Needs info, who are not scored
   activeSearch = ''; // The search the loaded list answers
@@ -233,6 +234,7 @@ export class JobMatchingScoreComponent implements OnInit {
         const data = res.results || res;
         this.allCandidatesScores = this.cleanRows(Array.isArray(data) ? data : (data.candidates || []));
         this.totalCandidates = data.total_candidates ?? this.allCandidatesScores.length;
+        this.totalCapped = !!data.total_capped;
         this.hasMore = !!data.has_more;
         this.needsInfoCount = data.needs_info_count || 0;
         this.needsSkills = !!data.needs_skills;
@@ -268,6 +270,7 @@ export class JobMatchingScoreComponent implements OnInit {
     this.allCandidatesScores = [];
     this.candidatesScores = [];
     this.totalCandidates = 0;
+    this.totalCapped = false;
     this.hasMore = false;
     this.needsInfoCount = 0;
     this.pendingCount = 0;
@@ -346,6 +349,7 @@ export class JobMatchingScoreComponent implements OnInit {
   private showRanking(res: TopMatchesResponse) {
     this.allCandidatesScores = this.cleanRows([...(res.candidates || [])]);
     this.totalCandidates = res.total_candidates;
+    this.totalCapped = false;
     this.needsInfoCount = res.needs_info_count || 0;
     this.pendingCount = res.pending_count || 0;
     this.needsSkills = !!res.needs_skills;
@@ -377,6 +381,10 @@ export class JobMatchingScoreComponent implements OnInit {
     return this.view === 'top' ? this.candidatesScores.slice(0, this.shownCount) : this.candidatesScores;
   }
 
+  get totalLabel(): string {
+    return this.totalCapped ? `${this.totalCandidates.toLocaleString('en-US')}+` : `${this.totalCandidates}`;
+  }
+
   get canShowMore(): boolean {
     return this.view === 'top' ? this.shownCount < this.candidatesScores.length : this.hasMore;
   }
@@ -399,6 +407,7 @@ export class JobMatchingScoreComponent implements OnInit {
         const rows = this.cleanRows(res.candidates || []).filter(c => !shown.has(this.rowKey(c)));
         this.allCandidatesScores = [...this.allCandidatesScores, ...rows];
         this.totalCandidates = res.total_candidates ?? this.totalCandidates;
+        this.totalCapped = !!res.total_capped;
         this.hasMore = !!res.has_more;
         this.loadedPages = page;
         this.computeStats();
