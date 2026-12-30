@@ -27,7 +27,7 @@
           <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
         </button>
         <app-notification-bell></app-notification-bell>
-        <button class="btn good" (click)="reconcileBatches()" title="Reconcile stalled batches">
+        <button class="btn good" *ngIf="!isRecruiterRole" (click)="reconcileBatches()" title="Reconcile stalled batches">
           <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg>
           Sync Sweeper
         </button>
@@ -98,7 +98,8 @@
         </div>
 
         <!-- Stat 4: Unmatched Resumes -->
-        <div class="stat" (click)="setTab('unmatched')" style="cursor: pointer;">
+        <div class="stat" (click)="setTab('unmatched')" style="cursor: pointer;" role="button" tabindex="0"
+          (keydown.enter)="setTab('unmatched')" (keydown.space)="$event.preventDefault(); setTab('unmatched')">
           <div class="stat-icon" [ngClass]="totalUnmatchedResumesCount > 0 ? 'amber' : 'green'">
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
           </div>
@@ -215,7 +216,8 @@
                 </tr>
               </thead>
               <tbody>
-                <tr *ngFor="let b of recentTrackerBatches" (click)="selectHistoryBatch(b)" class="clickable-row">
+                <tr *ngFor="let b of recentTrackerBatches" (click)="selectHistoryBatch(b)" class="clickable-row" tabindex="0"
+                  (keydown.enter)="$event.target === $event.currentTarget && selectHistoryBatch(b)">
                   <td>
                     <div class="file-name-cell">
                       <span class="file-badge">{{ getFileExtension(b.file_name) }}</span>
@@ -288,7 +290,8 @@
                 </tr>
               </thead>
               <tbody>
-                <tr *ngFor="let rb of recentResumeBatches" (click)="selectResumeHistoryBatch(rb)" class="clickable-row">
+                <tr *ngFor="let rb of recentResumeBatches" (click)="selectResumeHistoryBatch(rb)" class="clickable-row" tabindex="0"
+                  (keydown.enter)="$event.target === $event.currentTarget && selectResumeHistoryBatch(rb)">
                   <td>
                     <div class="file-name-cell">
                       <span class="file-badge zip-badge">ZIP</span>
@@ -401,8 +404,9 @@
                     </div>
                     <h3>Select Candidate Spreadsheet</h3>
                     <p>Drag and drop multi-sheet Excel or CSV file here</p>
-                    <label class="btn select-btn">
-                      <input type="file" (change)="onTrackerFileSelected($event)" accept=".xlsx,.xls,.csv" hidden />
+                    <label class="btn select-btn" role="button" tabindex="0" (keydown.enter)="trackerInput.click()"
+                      (keydown.space)="$event.preventDefault(); trackerInput.click()">
+                      <input #trackerInput type="file" (change)="onTrackerFileSelected($event)" accept=".xlsx,.csv" hidden />
                       Browse Spreadsheet
                     </label>
                     <div class="drop-hint">Up to 200 MB</div>
@@ -441,11 +445,12 @@
                     </div>
                     <h3>Select Resumes Archive or Documents</h3>
                     <p>Drag and drop a .zip archive or select multiple PDF / DOCX files</p>
-                    <label class="btn select-btn">
-                      <input type="file" (change)="onZipFileSelected($event)" accept=".zip,.pdf,.docx,.doc" multiple hidden />
+                    <label class="btn select-btn" role="button" tabindex="0" (keydown.enter)="resumeInput.click()"
+                      (keydown.space)="$event.preventDefault(); resumeInput.click()">
+                      <input #resumeInput type="file" (change)="onZipFileSelected($event)" accept=".zip,.pdf,.docx,.doc" multiple hidden />
                       Browse Resumes (.zip / .pdf / .docx)
                     </label>
-                    <div class="drop-hint">ZIP up to 50 MB</div>
+                    <div class="drop-hint">ZIP up to 50 MB · each resume up to 2 MB</div>
                   </div>
 
                   <div *ngIf="hasResumeFiles" class="selected-file-view">
@@ -488,18 +493,6 @@
               </div>
 
               <div class="wiz-row">
-                <div class="sourcer-selection-box" *ngIf="selectedTrackerFile && recruitersList?.length">
-                  <label class="sourcer-label" for="wizSourcer">
-                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-                    Attributed Sourcer:
-                  </label>
-                  <select id="wizSourcer" [(ngModel)]="selectedDefaultSourcerId" class="form-select-sm sourcer-select">
-                    <option *ngFor="let r of recruitersList" [value]="r.user_id">
-                      {{ r.first_name }} {{ r.last_name }} ({{ r.email }})
-                    </option>
-                  </select>
-                  <span class="sourcer-hint">Used when a row doesn't name a recruiter</span>
-                </div>
                 <span class="wiz-spacer"></span>
                 <button type="button" class="btn" data-action="template" (click)="downloadTemplate()">Download template</button>
                 <button type="button" class="btn primary" data-action="continue-upload"
@@ -864,6 +857,13 @@
                 <div class="cnt-label">Unmatched / Pending</div>
                 <div class="cnt-val">{{ currentResumeBatch.unmatched_files }}</div>
               </div>
+            </div>
+
+            <div class="upload-error-banner failed-files" *ngIf="currentResumeBatch.failed_list?.length">
+              <strong>{{ currentResumeBatch.failed_files }} file(s) were not read</strong>
+              <ul>
+                <li *ngFor="let f of currentResumeBatch.failed_list">{{ f.file_name }}: {{ f.reason }}</li>
+              </ul>
             </div>
           </div>
 
@@ -1508,13 +1508,14 @@
     <!-- MODAL: MANUAL RESOLVE CANDIDATE PICKER -->
     <!-- ==================================================================== -->
     <div *ngIf="showResolveModal" class="modal-backdrop" (click)="closeResolveModal()">
-      <div class="modal-content resolve-modal" (click)="$event.stopPropagation()">
+      <div class="modal-content resolve-modal" (click)="$event.stopPropagation()" role="dialog" aria-modal="true"
+        aria-labelledby="resolveTitle">
         <div class="modal-header">
           <div>
-            <h3>Attach Resume to Candidate Profile</h3>
+            <h3 id="resolveTitle">Attach Resume to Candidate Profile</h3>
             <p>Linking: <strong>{{ getDisplayFileName(activeResolvingResume?.original_filename) }}</strong></p>
           </div>
-          <button class="close-btn" (click)="closeResolveModal()">✕</button>
+          <button class="close-btn" aria-label="Close" (click)="closeResolveModal()">✕</button>
         </div>
 
         <div class="modal-body">
@@ -1527,7 +1528,9 @@
           <div class="candidate-picker-list">
             <div *ngFor="let c of filteredCandidates" class="candidate-pick-item"
               [class.selected]="selectedCandidateForResolve?.id === c.id"
-              (click)="selectCandidateForResolve(c)">
+              (click)="selectCandidateForResolve(c)" role="button" tabindex="0"
+              [attr.aria-pressed]="selectedCandidateForResolve?.id === c.id" (keydown.enter)="selectCandidateForResolve(c)"
+              (keydown.space)="$event.preventDefault(); selectCandidateForResolve(c)">
               <div class="cand-avatar">{{ (c.first_name[0] || 'C') | uppercase }}</div>
               <div class="cand-info">
                 <div class="cand-name">{{ c.first_name }} {{ c.last_name || '' }}</div>
@@ -1556,10 +1559,10 @@
 
     <!-- RAW DATA MODAL -->
     <div *ngIf="showRawDataModal" class="modal-backdrop" (click)="closeRawDataModal()">
-      <div class="modal-content" (click)="$event.stopPropagation()">
+      <div class="modal-content" (click)="$event.stopPropagation()" role="dialog" aria-modal="true" aria-label="Row data">
         <div class="modal-header">
           <h3>Raw Extracted JSON Payload</h3>
-          <button class="close-btn" (click)="closeRawDataModal()">✕</button>
+          <button class="close-btn" aria-label="Close" (click)="closeRawDataModal()">✕</button>
         </div>
         <div class="modal-body">
           <pre class="json-code-block">{{ formatRawDataFormatted(selectedRawDataSnippet) }}</pre>
@@ -1574,7 +1577,7 @@
     <!-- MODAL: APPROVAL PENDING NOTICE (FOR RECRUITERS) -->
     <!-- ==================================================================== -->
     <div *ngIf="showApprovalPendingModal" class="modal-backdrop" (click)="showApprovalPendingModal = false">
-      <div class="modal-content approval-pending-modal-card" (click)="$event.stopPropagation()">
+      <div class="modal-content approval-pending-modal-card" (click)="$event.stopPropagation()" role="dialog" aria-modal="true" aria-label="Approval needed">
         <div class="modal-icon-header">
           <div class="approval-modal-icon">🛡️</div>
           <h3>Super Admin Approval Required</h3>

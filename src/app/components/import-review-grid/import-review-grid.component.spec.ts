@@ -85,7 +85,7 @@ describe('ImportReviewGridComponent', () => {
     expect(norm(rowEl(1).querySelector('.pill')!)).toBe('New candidate');
     expect(norm(rowEl(2).querySelector('.pill')!)).toBe('Needs info');
     expect(norm(rowEl(4).querySelector('.pill')!)).toBe('Will skip');
-    expect(norm(rowEl(5).querySelector('.pill')!)).toBe('Merged into row 1');
+    expect(norm(rowEl(5).querySelector('.pill')!)).toBe('Updated with row 1');
   });
 
   it('shows the original email struck through with the suggestion; likely is ticked, guess is not', () => {
@@ -172,5 +172,22 @@ describe('ImportReviewGridComponent', () => {
     api.getPreviewRows.calls.reset();
     (el.querySelector('.pager .next') as HTMLButtonElement).click();
     expect(api.getPreviewRows).toHaveBeenCalledWith('p1', 2, 'all');
+  });
+
+  it('lets the name be corrected in place', () => {
+    api.updatePreviewRow.and.returnValue(of({ ...rows[1], counts: COUNTS, filter_counts: FILTER_COUNTS } as any));
+    const input = rowEl(2).querySelector('input[data-field="name"]') as HTMLInputElement;
+    input.value = 'Shubh Kumar';
+    input.dispatchEvent(new Event('blur'));
+    expect(api.updatePreviewRow).toHaveBeenCalledWith(
+      'p1', 2, { candidate_name: 'Shubh Kumar', first_name_only: '', last_name_only: '' }, undefined);
+  });
+
+  it('words the new warnings and merged rows plainly', () => {
+    const grid = fixture.componentInstance;
+    expect(grid.problemLabel('current_ctc_not_saved')).toBe('Current CTC will not be saved');
+    expect(grid.problemLabel('expected_ctc_not_saved')).toBe('Expected CTC will not be saved');
+    expect(grid.problemLabel('name_shortened')).toBe('Name will be shortened');
+    expect(norm(rowEl(5).querySelector('.pill')!)).toBe('Updated with row 1');
   });
 });

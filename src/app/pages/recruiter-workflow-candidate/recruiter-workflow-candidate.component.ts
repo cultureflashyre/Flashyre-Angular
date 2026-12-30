@@ -168,6 +168,8 @@ export class RecruiterWorkflowCandidate implements OnInit, OnDestroy, AfterViewI
   submissionError = '';
   formVisible = false;
   editingCandidateId: number | null = null;
+  /** The range the candidate chose on an application form, and the number stored with it. */
+  private editCtc: { id: number; value: unknown; range: string } | null = null;
   formSource: string = 'Naukri';
 
   // --- Source Selection Modal ---
@@ -1607,6 +1609,13 @@ export class RecruiterWorkflowCandidate implements OnInit, OnDestroy, AfterViewI
 
   get f() { return this.candidateForm.controls; }
 
+  /** Shown under the CTC box while the number is still the one the range came with. */
+  get formCtcRange(): string {
+    const chosen = this.editCtc;
+    if (!chosen || chosen.id !== this.editingCandidateId) return '';
+    return Number(this.candidateForm.controls['current_ctc'].value) === Number(chosen.value) ? chosen.range : '';
+  }
+
   openSourceModal(): void {
     this.showSourceModal = true;
     this.selectedSourceStr = 'Naukri';
@@ -1684,6 +1693,9 @@ export class RecruiterWorkflowCandidate implements OnInit, OnDestroy, AfterViewI
         }
 
         this.candidateForm.patchValue(candidate);
+        this.editCtc = candidate.current_ctc_range
+          ? { id: candidate.id, value: candidate.current_ctc, range: candidate.current_ctc_range }
+          : null;
 
         this.skills = candidate.skills ? candidate.skills.split(',').map(s => s.trim()).filter(Boolean) : [];
         if (candidate.preferred_location) {

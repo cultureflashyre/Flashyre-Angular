@@ -1,4 +1,4 @@
-import { Component, OnInit, OnDestroy } from '@angular/core';
+import { Component, OnInit, OnDestroy, HostListener } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterModule, Router, ActivatedRoute } from '@angular/router';
@@ -173,9 +173,6 @@ export class RecruiterWorkflowBulkImportComponent implements OnInit, OnDestroy {
   private pollingSub: Subscription | null = null;
   private resumePollingSub: Subscription | null = null;
 
-  // Sourcer Attribution State
-  selectedDefaultSourcerId: string = '';
-  recruitersList: any[] = [];
 
   // Error Logs State
   errorLogs: ErrorLogItem[] = [];
@@ -325,7 +322,6 @@ export class RecruiterWorkflowBulkImportComponent implements OnInit, OnDestroy {
 
   ngOnInit(): void {
     this.initCurrentUser();
-    this.loadRecruitersList();
     this.loadBatchHistory();
     this.loadResumeBatches();
     this.loadUnmatchedResumes();
@@ -413,18 +409,6 @@ export class RecruiterWorkflowBulkImportComponent implements OnInit, OnDestroy {
     }
   }
 
-  loadRecruitersList(): void {
-    this.bulkImportService.getRecruitersList().subscribe({
-      next: (users: any[]) => {
-        this.recruitersList = (users || []).filter(u => u.user_type === 'recruiter' || u.user_type === 'admin');
-        if (!this.selectedDefaultSourcerId && this.currentUserId) {
-          this.selectedDefaultSourcerId = this.currentUserId;
-        }
-      },
-      error: (err) => console.warn('Failed loading recruiters for sourcer attribution', err)
-    });
-  }
-
   canDeleteBatch(batch: UploadBatchDetail | ResumeBatchDetail | null | undefined): boolean {
     if (!batch) return false;
     // Admins and Super Admins have universal deletion rights across all uploads
@@ -506,12 +490,15 @@ export class RecruiterWorkflowBulkImportComponent implements OnInit, OnDestroy {
            (this.latestResumeTotal || this.latestResumeBatches.length);
   }
 
+  private serverImported: number | null = null;
+  private serverMatched: number | null = null;
+
   get totalImportedCandidates(): number {
-    return this.latestTrackerBatches.reduce((acc, b) => acc + (b.success_rows || 0), 0);
+    return this.serverImported ?? this.latestTrackerBatches.reduce((acc, b) => acc + (b.success_rows || 0), 0);
   }
 
   get totalMatchedResumes(): number {
-    return this.latestResumeBatches.reduce((acc, b) => acc + (b.matched_files || 0), 0);
+    return this.serverMatched ?? this.latestResumeBatches.reduce((acc, b) => acc + (b.matched_files || 0), 0);
   }
 
   /** The header figures come from the history lists: nothing to show when those never arrived. */
@@ -867,7 +854,7 @@ export class RecruiterWorkflowBulkImportComponent implements OnInit, OnDestroy {
     this.isCreatingPreview = true;
     this.mapErrorMsg = null;
     this.bulkImportService
-      .createPreview(this.selectedTrackerFile, this.userCustomMapping, this.selectedDefaultSourcerId || undefined, ...this.layoutArgs())
+      .createPreview(this.selectedTrackerFile, this.userCustomMapping, undefined, ...this.layoutArgs())
       .pipe(finalize(() => { this.isCreatingPreview = false; }))
       .subscribe({
         next: (summary: ImportPreviewSummary) => {
@@ -1251,11 +1238,25 @@ export class RecruiterWorkflowBulkImportComponent implements OnInit, OnDestroy {
   selectResumeHistoryBatch(batch: ResumeBatchDetail): void {
     this.resumeCheckFailed = false;
     this.currentResumeBatch = batch;
+    this.loadFailedFiles(batch);
     this.activeLiveType = 'resume';
     this.activeTab = 'live';
     if (batch.status === 'PROCESSING' || batch.status === 'PENDING') {
       this.trackResumeBatchProgress(batch.id);
     }
+  }
+
+  /** The history list has only the number of failed files; their names and reasons come per batch. */
+  private loadFailedFiles(batch: ResumeBatchDetail): void {
+    if (!batch.failed_files || batch.failed_list || batch.status === 'PROCESSING' || batch.status === 'PENDING') {
+      return;
+    }
+    this.bulkImportService.getResumeBatchDetail(batch.id).subscribe({
+      next: detail => {
+        if (this.currentResumeBatch?.id === detail.id) { this.currentResumeBatch = detail; }
+      },
+      error: err => console.warn('Could not load the failed files:', err)
+    });
   }
 
   deleteTrackerBatchItem(batch: UploadBatchDetail, event: Event): void {
@@ -1336,6 +1337,13 @@ export class RecruiterWorkflowBulkImportComponent implements OnInit, OnDestroy {
           console.error('Failed to search candidates:', err);
         }
       });
+  }
+
+  @HostListener('document:keydown.escape')
+  closeOpenModal(): void {
+    if (this.showResolveModal) { this.closeResolveModal(); }
+    if (this.showRawDataModal) { this.closeRawDataModal(); }
+    this.showApprovalPendingModal = false;
   }
 
   openResolveModal(resume: UnmatchedResumeItem): void {
@@ -1492,6 +1500,7 @@ export class RecruiterWorkflowBulkImportComponent implements OnInit, OnDestroy {
           if (newest) {
             this.latestTrackerBatches = res.results;
             this.latestTrackerTotal = res.count;
+            this.serverImported = res.total_success_rows ?? null;
           }
           this.followRunningImport(res.results);
         },
@@ -1517,6 +1526,7 @@ export class RecruiterWorkflowBulkImportComponent implements OnInit, OnDestroy {
           if (newest) {
             this.latestResumeBatches = res.results;
             this.latestResumeTotal = res.count;
+            this.serverMatched = res.total_matched_files ?? null;
           }
         },
         error: (err) => {
@@ -2021,6 +2031,7 @@ export class RecruiterWorkflowBulkImportComponent implements OnInit, OnDestroy {
 
   approveApprovalRequest(reqItem: ReportApprovalRequest): void {
     if (this.isActingOnApproval) return;
+    if (!confirm(`Approve the report of ${reqItem.candidate_count} candidates for ${reqItem.requested_by_name}?`)) return;
     this.isActingOnApproval = true;
     this.bulkImportService.approveReportRequest(reqItem.id)
       .pipe(finalize(() => { this.isActingOnApproval = false; }))
@@ -2043,6 +2054,7 @@ export class RecruiterWorkflowBulkImportComponent implements OnInit, OnDestroy {
 
   rejectApprovalRequest(reqItem: ReportApprovalRequest): void {
     if (this.isActingOnApproval) return;
+    if (!confirm(`Reject the report request from ${reqItem.requested_by_name}?`)) return;
     this.isActingOnApproval = true;
     this.bulkImportService.rejectReportRequest(reqItem.id)
       .pipe(finalize(() => { this.isActingOnApproval = false; }))

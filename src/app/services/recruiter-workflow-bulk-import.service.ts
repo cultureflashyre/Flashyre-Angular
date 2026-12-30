@@ -96,6 +96,7 @@ export interface ResumeBatchDetail {
   matched_files: number;
   unmatched_files: number;
   failed_files: number;
+  failed_list?: { file_name: string; reason: string }[];
   progress_percentage: number;
   failure_reason: string | null;
   uploaded_by_id: string | null;
@@ -195,6 +196,8 @@ export interface ErrorLogItem {
 }
 
 export interface PaginatedResponse<T> {
+  total_success_rows?: number;
+  total_matched_files?: number;
   count: number;
   next: string | null;
   previous: string | null;
@@ -420,6 +423,9 @@ export class RecruiterWorkflowBulkImportService {
     if (search) {
       params = params.set('q', search);
     }
+    if (page === 1 && !statusFilter && !search) {
+      params = params.set('totals', '1');
+    }
     return this.http.get<PaginatedResponse<UploadBatchDetail>>(`${this.baseUrl}batches/`, { params });
   }
 
@@ -486,6 +492,9 @@ export class RecruiterWorkflowBulkImportService {
     }
     if (search) {
       params = params.set('q', search);
+    }
+    if (page === 1 && !statusFilter && !search) {
+      params = params.set('totals', '1');
     }
     return this.http.get<PaginatedResponse<ResumeBatchDetail>>(`${this.baseUrl}resume/batches/`, { params });
   }
@@ -632,13 +641,6 @@ export class RecruiterWorkflowBulkImportService {
     return this.http.get(`${this.baseUrl}report/approval-requests/${requestId}/download/`, {
       responseType: 'blob'
     });
-  }
-
-  /**
-   * Retrieves list of active recruiters/admins for sourcer attribution.
-   */
-  getRecruitersList(): Observable<any[]> {
-    return this.http.get<any[]>(`${environment.apiUrl}api/super-admin/list/`);
   }
 
   // -------------------------------------------------------------

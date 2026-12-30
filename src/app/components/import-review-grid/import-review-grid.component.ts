@@ -14,6 +14,9 @@ const PROBLEM_LABELS: { [key: string]: string } = {
   phone_damaged_by_excel: 'Phone damaged by Excel',
   invalid_phone: 'Invalid phone',
   duplicate_in_file: 'Duplicate in file',
+  current_ctc_not_saved: 'Current CTC will not be saved',
+  expected_ctc_not_saved: 'Expected CTC will not be saved',
+  name_shortened: 'Name will be shortened',
 };
 
 /**
@@ -52,7 +55,13 @@ const PROBLEM_LABELS: { [key: string]: string } = {
           <tr *ngFor="let row of rows(); trackBy: trackRow" class="row" [attr.data-row]="row.row_number"
               [class.owned]="isOwned(row)">
             <td class="c-row">{{ row.row_number }}</td>
-            <td class="name">{{ nameOf(row) }}</td>
+            <td class="name">
+              <span *ngIf="isOwned(row)" class="ro">{{ nameOf(row) }}</span>
+              <input *ngIf="!isOwned(row)" class="cell" data-field="name" type="text" [value]="nameOf(row)"
+                     placeholder="First and last name" aria-label="Name"
+                     (blur)="saveName(row, $any($event.target).value)"
+                     (keydown.enter)="$any($event.target).blur()" />
+            </td>
 
             <td>
               <span *ngIf="isOwned(row)" class="ro">{{ text(row, 'phone') }}</span>
@@ -272,6 +281,13 @@ export class ImportReviewGridComponent implements OnChanges {
     });
   }
 
+  /** One box for the name, so the separate first and last name columns are emptied with it. */
+  saveName(row: RowPreview, raw: string): void {
+    const value = (raw ?? '').trim();
+    if (value === this.nameOf(row).trim()) { return; }
+    this.send(row, { candidate_name: value, first_name_only: '', last_name_only: '' });
+  }
+
   startEditEmail(row: RowPreview): void {
     const next = new Set(this.editingEmail());
     next.add(row.row_number);
@@ -348,7 +364,7 @@ export class ImportReviewGridComponent implements OnChanges {
       case 'updated': case 'promoted': case 'matched': return 'Updated';
       case 'skipped_owned': return 'Will skip';
       case 'skipped_invalid': return 'Problem';
-      case 'merged_into_row': return `Merged into row ${row.duplicate_of}`;
+      case 'merged_into_row': return `Updated with row ${row.duplicate_of}`;
       default: return String(row.outcome);
     }
   }

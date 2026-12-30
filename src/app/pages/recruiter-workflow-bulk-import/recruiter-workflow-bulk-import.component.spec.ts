@@ -57,7 +57,7 @@ describe('RecruiterWorkflowBulkImportComponent import wizard', () => {
     api = jasmine.createSpyObj('RecruiterWorkflowBulkImportService', [
       'previewHeaders', 'createPreview', 'listPreviews', 'getPreview', 'pollPreview', 'discardPreview', 'executePreview', 'downloadProblems', 'downloadTemplate',
       'pollBatchProgress', 'pollResumeBatchProgress', 'uploadResumeZip', 'getBatches', 'getResumeBatches',
-      'getBatchErrors', 'getUnmatchedResumes', 'getApprovalRequests', 'getMyApprovalRequests', 'getRecruitersList',
+      'getBatchErrors', 'getUnmatchedResumes', 'getApprovalRequests', 'getMyApprovalRequests',
     ]);
     (api as any).uploadProgress = new BehaviorSubject<number | null>(null);
     api.getBatches.and.returnValue(of({ count: 0, next: null, previous: null, results: [] }));
@@ -80,7 +80,6 @@ describe('RecruiterWorkflowBulkImportComponent import wizard', () => {
       { queryParams: of({}) } as unknown as ActivatedRoute,
     );
     c.selectedTrackerFile = file;
-    c.selectedDefaultSourcerId = 'u7';
   });
 
   it('starts on Upload and goes to Map even when the mapping is confident', () => {
@@ -137,10 +136,10 @@ describe('RecruiterWorkflowBulkImportComponent import wizard', () => {
     }
   });
 
-  it('Continue from Map creates the preview with the mapping and sourcer and opens Review', () => {
+  it('Continue from Map creates the preview with the mapping and opens Review', () => {
     c.continueFromUpload();
     c.continueFromMap();
-    expect(api.createPreview).toHaveBeenCalledWith(file, GOOD_MAPPING, 'u7');
+    expect(api.createPreview).toHaveBeenCalledWith(file, GOOD_MAPPING, undefined);
     expect(c.step).toBe('review');
     expect(c.previewId).toBe('prev-1');
   });
@@ -424,7 +423,7 @@ describe('RecruiterWorkflowBulkImportComponent import wizard', () => {
       api.previewHeaders.and.returnValue(of(located()));
       c.continueFromUpload();
       c.continueFromMap();
-      expect(api.createPreview).toHaveBeenCalledWith(file, GOOD_MAPPING, 'u7');
+      expect(api.createPreview).toHaveBeenCalledWith(file, GOOD_MAPPING, undefined);
     });
 
     it('picking another sheet reads the columns again for that sheet', () => {
@@ -443,7 +442,7 @@ describe('RecruiterWorkflowBulkImportComponent import wizard', () => {
       api.previewHeaders.and.returnValue(of(located({ sheet_names: ['Candidates', 'Other'] })));
       c.continueFromUpload();
       c.continueFromMap();
-      expect(api.createPreview).toHaveBeenCalledWith(file, GOOD_MAPPING, 'u7', { sheet: 'Candidates' });
+      expect(api.createPreview).toHaveBeenCalledWith(file, GOOD_MAPPING, undefined, { sheet: 'Candidates' });
     });
 
     it('"My header is on another row" reads the columns again with that row and createPreview repeats it', () => {
@@ -458,7 +457,7 @@ describe('RecruiterWorkflowBulkImportComponent import wizard', () => {
       expect(api.previewHeaders).toHaveBeenCalledWith(file, { sheet: 'Candidates', headerRow: 8 });
       expect(c.tableLocationNote).toContain('row 8');
       c.continueFromMap();
-      expect(api.createPreview).toHaveBeenCalledWith(file, GOOD_MAPPING, 'u7', { headerRow: 8 });
+      expect(api.createPreview).toHaveBeenCalledWith(file, GOOD_MAPPING, undefined, { headerRow: 8 });
     });
 
     it('a header row that is not a number is refused without asking the server', () => {
@@ -508,7 +507,7 @@ describe('RecruiterWorkflowBulkImportComponent import wizard', () => {
       c.toggleAllSheets(true);
       expect(c.allSheetsSelected).toBeTrue();
       c.continueFromMap();
-      expect(api.createPreview).toHaveBeenCalledWith(file, GOOD_MAPPING, 'u7', { sheets: ['North', 'South'] });
+      expect(api.createPreview).toHaveBeenCalledWith(file, GOOD_MAPPING, undefined, { sheets: ['North', 'South'] });
     });
 
     it('cannot continue with no sheet ticked', () => {
@@ -588,7 +587,6 @@ describe('RecruiterWorkflowBulkImportComponent import wizard', () => {
     });
 
     it('asks the server for file names, from page one, once typing stops', fakeAsync(() => {
-      api.getRecruitersList.and.returnValue(of([]));
       api.getMyApprovalRequests.and.returnValue(of([]));
       (c as any).approvalNotificationService.unreadCount = of(0);
       api.getUnmatchedResumes.and.returnValue(page(0, []));
@@ -673,5 +671,42 @@ describe('RecruiterWorkflowBulkImportComponent import wizard', () => {
       expect(c.resumeCheckFailed).toBeFalse();
     });
   });
-});
 
+  describe('smaller fixes', () => {
+    const paged = (extra: object) => of({ count: 0, next: null, previous: null, results: [], ...extra });
+
+    it('shows the totals the server counted over every upload', () => {
+      api.getBatches.and.returnValue(paged({ total_success_rows: 900 }));
+      api.getResumeBatches.and.returnValue(paged({ total_matched_files: 70 }));
+      c.loadBatchHistory();
+      c.loadResumeBatches();
+      expect([c.totalImportedCandidates, c.totalMatchedResumes]).toEqual([900, 70]);
+    });
+
+    it('asks before approving or rejecting a report request', () => {
+      const ask = spyOn(window, 'confirm').and.returnValue(false);
+      const request = { id: 'r1', candidate_count: 60, requested_by_name: 'Asha' } as any;
+      c.approveApprovalRequest(request);
+      c.rejectApprovalRequest(request);
+      expect(ask).toHaveBeenCalledTimes(2);
+      expect(c.isActingOnApproval).toBeFalse();
+    });
+
+    it('closes the open window on Escape', () => {
+      c.showResolveModal = true;
+      c.closeOpenModal();
+      c.showRawDataModal = true;
+      c.closeOpenModal();
+      c.showApprovalPendingModal = true;
+      c.closeOpenModal();
+      expect([c.showResolveModal, c.showRawDataModal, c.showApprovalPendingModal]).toEqual([false, false, false]);
+    });
+
+    it('fetches the list of failed files for a finished resume upload', () => {
+      (api as any).getResumeBatchDetail = jasmine.createSpy().and.returnValue(
+        of({ id: 'r1', status: 'COMPLETED_WITH_ERRORS', failed_files: 1, failed_list: [{ file_name: 'a.pdf', reason: 'x' }] }));
+      c.selectResumeHistoryBatch({ id: 'r1', status: 'COMPLETED_WITH_ERRORS', failed_files: 1 } as any);
+      expect(c.currentResumeBatch?.failed_list?.[0].file_name).toBe('a.pdf');
+    });
+  });
+});

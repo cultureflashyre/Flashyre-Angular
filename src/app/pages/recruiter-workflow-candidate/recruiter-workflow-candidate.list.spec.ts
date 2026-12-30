@@ -173,4 +173,16 @@ describe('RecruiterWorkflowCandidate: server-side lists', () => {
     c.toggleSelectAllIntake({ target: { checked: true } });
     expect(c.intakePeople[1].selected).toBeFalsy();
   });
+
+  it('notes the application form range in Edit only while the number is still the one it came with', () => {
+    c.candidateForm = c.fb.group({ current_ctc: ['5'] });
+    c.editingCandidateId = 7;
+    c.editCtc = { id: 7, value: '5', range: '5 - 8 LPA' };
+    expect(c.formCtcRange).toBe('5 - 8 LPA');
+    c.candidateForm.patchValue({ current_ctc: 6 });
+    expect(c.formCtcRange).toBe('');
+    c.candidateForm.patchValue({ current_ctc: 5 });
+    c.editingCandidateId = null; // a new candidate, not the one the range belongs to
+    expect(c.formCtcRange).toBe('');
+  });
 });

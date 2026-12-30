@@ -848,7 +848,7 @@
                         </div>
                         <div class="meta-row">
                           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
-                          {{ user.sourced_data?.current_ctc ? (user.sourced_data.current_ctc + (user.sourced_data.current_ctc.toString().includes('LPA') || user.sourced_data.current_ctc === 'Fresher' ? '' : ' LPA')) : '—' }}
+                          {{ user.sourced_data?.current_ctc_range ? user.sourced_data?.current_ctc_range : user.sourced_data?.current_ctc ? (user.sourced_data.current_ctc + (user.sourced_data.current_ctc.toString().includes('LPA') || user.sourced_data.current_ctc === 'Fresher' ? '' : ' LPA')) : '—' }}
                         </div>
                       </td>
 
@@ -1112,6 +1112,7 @@
               <label>Current CTC</label>
               <input type="number" formControlName="current_ctc" placeholder="Current CTC (e.g., 6.5)" class="form-input" min="0" step="0.01" (keydown)="preventInvalidChars($event)" [class.invalid]="f['current_ctc'].invalid && f['current_ctc'].touched" />
               <div class="hint">LPA</div>
+              <div class="hint" *ngIf="formCtcRange">From application form: {{ formCtcRange }}</div>
               <div class="hint" *ngIf="f['current_ctc'].invalid && f['current_ctc'].touched" style="color:var(--bad)">
                 <span *ngIf="f['current_ctc'].errors?.['min']">Current CTC must be greater than or equal to 0.</span>
                 <span *ngIf="f['current_ctc'].errors?.['pattern']">Current CTC can have up to 2 decimal points only (e.g., 7.5 or 7.55).</span>
