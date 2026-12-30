@@ -1241,18 +1241,33 @@ describe('JobMatchingScoreComponent - Enterprise Test Matrix (60+ Scenarios)', (
       );
       pick();
       expect(text()).toContain('The server is busy. Trying again.');
-      tick(2000);
+      tick(1200);
       fixture.detectChanges();
       expect(tableRows()).toBe(1);
       expect(text()).not.toContain('The server is busy');
     }));
 
+    [[0, 800], [0.999, 1200]].forEach(([chance, wait]) => {
+      it(`tries again after about ${wait} ms, so that the waiting do not all return together`, fakeAsync(() => {
+        spyOn(Math, 'random').and.returnValue(chance);
+        mockJobScoreService.getTopMatches.and.returnValues(
+          throwError(() => ({ status: 429 })), best([row(1)])
+        );
+        pick();
+        mockJobScoreService.getTopMatches.calls.reset();
+        tick(wait - 5);
+        expect(mockJobScoreService.getTopMatches).not.toHaveBeenCalled();
+        tick(5);
+        expect(mockJobScoreService.getTopMatches).toHaveBeenCalledTimes(1);
+      }));
+    });
+
     it('keeps trying for a minute, then offers Retry', fakeAsync(() => {
       mockJobScoreService.getTopMatches.and.returnValue(throwError(() => ({ status: 429 })));
       pick();
-      tick(60000);
+      tick(72000); // sixty waits of at most 1.2 s
       fixture.detectChanges();
-      expect(mockJobScoreService.getTopMatches).toHaveBeenCalledTimes(30);
+      expect(mockJobScoreService.getTopMatches).toHaveBeenCalledTimes(60);
       expect(text()).toContain('The server is busy. Please try again in a minute.');
       mockJobScoreService.getTopMatches.and.returnValue(best([row(1)]));
       component.retryLoadScores();
