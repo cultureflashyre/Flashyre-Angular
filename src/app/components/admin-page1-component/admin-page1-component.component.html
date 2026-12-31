@@ -119,19 +119,6 @@
           >
           <!-- MODIFIED: Added click handlers for bulk actions -->
           <button
-            id="start-process-button"
-            type="button"
-            class="admin-page1-component-start-process-button button"
-            (click)="onStartProcessAttempt()"
-            >
-            <span
-              id="start-process-text"
-              class="admin-page1-component-start-process-text"
-              >
-              Send Invite
-            </span>
-          </button>
-          <button
             id="remove-button"
             type="button"
             class="admin-page1-component-remove-button button"
@@ -148,7 +135,6 @@
       <div class="table-header-row">
         <span class="header-name">Candidate Name</span>
         <span class="header-cv">View CV</span>
-        <span class="header-invite">Last Invite Sent</span>
         <span class="header-status">Registered</span>
         <span class="header-remove">Remove</span>
       </div>
@@ -220,12 +206,6 @@
                     View CV
                   </span>
                 </a>
-                <!-- NEW: "Last Invite Sent" Column -->
-                <div class="last-invite-sent-container">
-                  <span>
-                    {{ candidate.email_sent_date ? (candidate.email_sent_date | date:'dd-MMM-yy') : '-' }}
-                  </span>
-                </div>
                 <div
                   id="warning-green-tick-remove-icon-container"
                   class="admin-page1-component-warning-green-tick-remove-icon-container"

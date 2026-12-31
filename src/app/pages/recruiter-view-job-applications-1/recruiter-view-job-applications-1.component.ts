@@ -608,7 +608,7 @@ private _generateAssessmentPdf(data: any): void {
     this.moreCandidatesCount = this.filteredAndSortedCandidates.length - this.candidates.length;
   }
 
-  sendInvite() {
+  moveToNextStage() {
     const selectedCandidates = this.allCandidates.filter(c => c.isSelected);
 
     if (selectedCandidates.length === 0) {
@@ -618,14 +618,14 @@ private _generateAssessmentPdf(data: any): void {
     
     // Add a check to ensure nextStage is not null before proceeding
     if (!this.nextStage) {
-      this.openAlert('This is the final stage, or the next stage is not defined. No invite can be sent.', ['Ok']);
+      this.openAlert('This is the final stage, or the next stage is not defined.', ['Ok']);
       return;
     }
 
     const applicationIds = selectedCandidates.map(c => c.application_id).filter(id => id != null);
 
     if (applicationIds.length === 0) {
-        this.openAlert('Could not send invite. No valid candidate IDs were selected.', ['Ok']);
+        this.openAlert('Could not move. No valid candidate IDs were selected.', ['Ok']);
         return;
     }
 
@@ -639,14 +639,14 @@ private _generateAssessmentPdf(data: any): void {
       })
       .subscribe(
         () => {
-          this.openAlert(`${stageName} invites sent successfully.`, ['Ok']);
+          this.openAlert(`Moved to ${stageName}.`, ['Ok']);
           this.fetchJobDetails();
           this.fetchInterviewStages();
         },
         (error) => {
-          console.error(`Error sending ${stageName} invites:`, error);
+          console.error(`Error moving to ${stageName}:`, error);
           const errorDetail = error.error?.error || "Please try again.";
-          this.openAlert(`Failed to send ${stageName} invites: ${JSON.stringify(errorDetail)}`, ['Ok']);
+          this.openAlert(`Failed to move to ${stageName}: ${JSON.stringify(errorDetail)}`, ['Ok']);
         }
       );
   }

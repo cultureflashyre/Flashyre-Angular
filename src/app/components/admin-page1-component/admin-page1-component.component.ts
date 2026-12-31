@@ -167,37 +167,7 @@ public removeSelectedConfirmed(): void {
     });
   }
 
-public startProcessConfirmed(): void {
-    const selectedCandidates = this.candidates.filter(c => c.selected);
-    if (selectedCandidates.length === 0) {
-      this.showErrorPopup('Please select at least one candidate to start the process.');
-      return;
-    }
-
-    const unregisteredIds = selectedCandidates
-      .filter(c => c.has_account !== 'Yes')
-      .map(c => c.candidate_id);
-
-    if (unregisteredIds.length === 0) {
-      this.showErrorPopup('All selected candidates are already registered.');
-      return;
-    }
-    
-    // Proceed directly with sending the invites.
-    this.adminService.sendRegistrationInvites(unregisteredIds).subscribe({
-      next: (response) => {
-        this.showSuccessPopup(response.message);
-        if(this.activeFilter) {
-          this.applyFilter(this.activeFilter); // This reloads the candidate list
-        }
-      },
-      error: (err) => {
-        this.showErrorPopup(`Failed to send invites: ${err.error?.message || 'Server error'}`);
-      }
-    });
-  }
-
-  // --- Alert and Popup Handling ---
+// --- Alert and Popup Handling ---
 
 showSuccessPopup(message: string) {
   this.popupMessage = message;
@@ -238,9 +208,6 @@ onAlertButtonClicked(action: string) {
       case 'removeSelected':
         this.removeSelectedConfirmed();
         break;
-      case 'startProcess':
-        this.startProcessConfirmed();
-        break;
     }
     this.actionContext = null;
   }
@@ -261,31 +228,6 @@ onRemoveSelectedAttempt() {
   }
   this.actionContext = { action: 'removeSelected' };
   this.openAlert(`Are you sure you want to permanently delete ${selectedIds.length} candidate(s)?`, ['Cancel', 'Delete']);
-}
-
-onStartProcessAttempt() {
-  const selectedCandidates = this.candidates.filter(c => c.selected);
-  if (selectedCandidates.length === 0) {
-    this.showErrorPopup('Please select at least one candidate to start the process.');
-    return;
-  }
-  const unregisteredIds = selectedCandidates
-    .filter(c => c.has_account !== 'Yes')
-    .map(c => c.candidate_id);
-  
-  if (unregisteredIds.length === 0) {
-    this.showErrorPopup('All selected candidates are already registered.');
-    return;
-  }
-
-  const hasRegistered = selectedCandidates.some(c => c.has_account === 'Yes');
-  let confirmationMessage = `This will send registration invites to ${unregisteredIds.length} unregistered candidate(s). Proceed?`;
-  if (hasRegistered) {
-    confirmationMessage = 'Some selected candidates are already registered. ' + confirmationMessage;
-  }
-
-  this.actionContext = { action: 'startProcess' };
-  this.openAlert(confirmationMessage, ['Cancel', 'Proceed']);
 }
 
 }

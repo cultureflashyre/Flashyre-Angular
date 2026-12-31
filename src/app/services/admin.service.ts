@@ -50,8 +50,6 @@ export interface Candidate {
   certification: string;
   cv_file_path: string;
   has_account: 'Yes' | 'No' | null;
-  account_creation_email_sent: 'Yes' | 'No';
-  email_sent_date: string | null;
   created_at: string;
   updated_at: string;
   selected?: boolean;
@@ -148,16 +146,6 @@ export class AdminService {
   deleteCandidate(candidateId: number): Observable<any> {
     console.log("Inside ADMIN SERVICE...deleteCandidate() called...");
     return this.http.delete(`${this.apiUrl}candidates/draft/${candidateId}/`);
-  }
-
-  /**
-   * Sends registration invites to a list of candidates.
-   * @param candidateIds An array of candidate IDs.
-   * @returns An Observable with the backend response.
-   */
-  sendRegistrationInvites(candidateIds: number[]): Observable<any> {
-    console.log("Inside ADMIN SERVICE...sendRegistrationInvites() called...");
-    return this.http.post(`${this.apiUrl}candidates/send-invites/`, { candidate_ids: candidateIds });
   }
 
   // ==============================================================================

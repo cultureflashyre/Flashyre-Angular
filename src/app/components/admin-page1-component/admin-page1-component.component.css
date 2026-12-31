@@ -2,17 +2,6 @@
   display: contents; 
 }
 
-/* --- NEW: Styles for the "Last Invite Sent" column --- */
-.last-invite-sent-container {
-  width: 20%;
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  font-size: 16px;
-  color: #333;
-}
-/* --- END NEW --- */
-
 /* --- MODIFIED: Added styles for the new header row --- */
 .table-header-row {
   display: flex;
@@ -28,7 +17,6 @@
 
 .header-name { width: 35%; }
 .header-cv { width: 20%; text-align: center; }
-.header-invite { width: 20%; text-align: center; }
 .header-status { width: 12.5%; text-align: center; }
 .header-remove { width: 12.5%; text-align: center; }
 /* --- END MODIFIED --- */
@@ -406,34 +394,9 @@
   justify-content: center;
 }
  
-.admin-page1-component-start-process-button {
-  fill: #05356C;
-  color: #05356C;
-  width: auto;
-  height: 75%;
-  font-size: 20px;
-  transition: 0.3s;
-  border-color: rgb(65, 50, 123);
-  border-width: 1px;
-  background-color: rgb(255, 255, 255);
-}
  
-.admin-page1-component-start-process-button:hover {
-  cursor: pointer;
-  transform: scale(0.90);
-  transition: all 0.7s;
-}
  
-.admin-page1-component-start-process-button:active {
-  transform: scale(1.05);
-  transition: all 0.7s;
-}
  
-.admin-page1-component-start-process-text {
-  fill: #05356C;
-  color: #05356C;
-  font-size: 16px;
-}
  
 .admin-page1-component-remove-button {
   color: #f10400;
@@ -763,15 +726,6 @@
   .admin-page1-component-select-all-text {
     font-size: 14px;
   }
-  .admin-page1-component-start-process-button {
-    padding-top: 0px;
-    padding-left: var(--dl-layout-space-halfunit);
-    padding-right: var(--dl-layout-space-halfunit);
-    padding-bottom: 0px;
-  }
-  .admin-page1-component-start-process-text {
-    font-size: 14px;
-  }
   .admin-page1-component-remove-button {
     font-size: 14px;
     padding-top: 0px;
@@ -928,13 +882,6 @@
   }
   .admin-page1-component-start-process-remove-container {
     gap: 8px;
-  }
-  .admin-page1-component-start-process-button {
-    width: 100px;
-    padding: 0px;
-  }
-  .admin-page1-component-start-process-text {
-    font-size: 12px;
   }
   .admin-page1-component-remove-button {
     width: 80px;

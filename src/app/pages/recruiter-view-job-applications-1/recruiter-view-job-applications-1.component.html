@@ -116,8 +116,8 @@
             </div>
           </div>
           
-          <button *ngIf="nextStage" class="btn primary" (click)="sendInvite()">
-            Invite to {{ nextStage.stage_name }}
+          <button *ngIf="nextStage" class="btn primary" (click)="moveToNextStage()">
+            Move to {{ nextStage.stage_name }}
           </button>
         </div>
       </div>
